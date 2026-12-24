@@ -109,7 +109,7 @@ export async function lptFetch(page: RecruitPage, url: string, opts: { body?: st
     result = await page.evaluate(async (fetchUrl: string, fetchBody: string | null, fetchClientId: string, fetchTraceId: string) => {
     try {
       const xsrf = document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('XSRF-TOKEN='));
-      const token = xsrf ? xsrf.split('=').slice(1).join('') : '';
+      const token = xsrf ? xsrf.slice(xsrf.indexOf('=') + 1) : '';
       let feVersion = '';
       if (typeof document.querySelectorAll === 'function') {
         const srcs = Array.from(document.querySelectorAll('script[src]'))
