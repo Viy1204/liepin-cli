@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { assertLptPageAlive, getResumeInfo, lptFetch, RiskControlError, safeGoto } from './lpt-utils.js';
 
 const fakePage = (url: string) => ({ url: () => url }) as any;
@@ -166,6 +167,33 @@ test('lptFetch: 每日简历浏览上限按风控软限流抛 RiskControlError',
     },
   );
 });
+
+for (const [label, cookie, expected] of [
+  ['保留多个内嵌等号', 'other=1; XSRF-TOKEN=a=b=c; next=2', 'a=b=c'],
+  ['保留尾部填充', 'XSRF-TOKEN=fixture==', 'fixture=='],
+  ['保留原始编码', 'XSRF-TOKEN=a%3Db+%2F', 'a%3Db+%2F'],
+  ['读取普通值', 'XSRF-TOKEN=plain', 'plain'],
+  ['空值发送空串', 'XSRF-TOKEN=', ''],
+  ['缺失时发送空串', 'other=1', ''],
+  ['忽略相似名称', 'MY-XSRF-TOKEN=wrong; XSRF-TOKEN-OLD=wrong', ''],
+]) {
+  test(`lptFetch: x-xsrf-token ${label}`, async () => {
+    const url = 'https://example.invalid/';
+    let token: string | undefined;
+    const page = fakePage(url);
+    page.evaluate = (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => runInNewContext(`(${fn})(...args)`, {
+      args,
+      document: { cookie },
+      window: { location: { href: url } },
+      fetch: (_url: string, init: { headers: Record<string, string> }) => {
+        token = init.headers['x-xsrf-token'];
+        return { ok: true, status: 200, text: async () => '{"flag":1}' };
+      },
+    });
+    await lptFetch(page, url);
+    assert.equal(token, expected);
+  });
+}
 
 test('lptFetch: 从页面 script[src] 提取 x-fscp-fe-version，缺省时回落空串', async () => {
   const prevDocument = (globalThis as any).document;
