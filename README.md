@@ -24,9 +24,9 @@ CLI 通过 Puppeteer/CDP 连接本机 Chrome、Edge 或 Chromium，使用独立�
 - 本机已安装 Chrome、Edge 或 Chromium。CLI 使用 `puppeteer-core`，不会替你下载浏览器。
 - 能正常登录猎聘招聘者端的账号。可读取的资料、沟通次数与联系方式取决于账号权限和候选人授权。
 
-已发布版本为 `0.2.10`。推荐结果的 `resume_id`、简历年月及触达确认修复见[发布说明](https://github.com/Viy1204/liepin-cli/blob/v0.2.10/docs/releases/v0.2.10.md)，不包含在 `0.2.9` 中。此前的页面会话和聊天简历标识变化见 [v0.2.9 发布说明](https://github.com/Viy1204/liepin-cli/blob/v0.2.9/docs/releases/v0.2.9.md)。示例中的 `<resume_id>`、`<im_id>` 和 `<jobId>` 要替换为查询结果中的实际值。
+`0.2.12` 修复了 XSRF 请求头丢失令牌值中等号的问题。推荐结果的 `resume_id`、简历年月及触达确认修复见[发布说明](https://github.com/Viy1204/liepin-cli/blob/v0.2.10/docs/releases/v0.2.10.md)，不包含在 `0.2.9` 中。此前的页面会话和聊天简历标识变化见 [v0.2.9 发布说明](https://github.com/Viy1204/liepin-cli/blob/v0.2.9/docs/releases/v0.2.9.md)。示例中的 `<resume_id>`、`<im_id>` 和 `<jobId>` 要替换为查询结果中的实际值。
 
-当前源码新增的风控停止记录和 `risk` 命令尚未随 npm 发布。
+风控停止记录和 `risk` 命令从 `0.2.11` 起随 npm 包提供。
 
 ### 1. 安装 CLI
 
