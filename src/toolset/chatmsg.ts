@@ -1,12 +1,3 @@
-/**
- * 猎聘聊天消息命令 - 招聘者端
- *
- * 走 LPT 接口 com.liepin.im.b.chat.chat-list（抓包确认）：
- *   body: imUserType=2&imId=<自己imId>&imApp=1&oppositeImId=<对方imId>&maxMessageId=&pageSize=20
- *   resp: data.list[] { msgId, msgTime(ms), msgType, direction, payload(JSON), msgSendImId, ... }
- * 入参是对方 imId（chatlist 返回的 im_id），不是旧的 chatId。
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import { LIEPIN_LPT_API, lptFetch, navigateToLpt, readLptImId } from '../common/lpt-utils.js';
 
@@ -16,13 +7,8 @@ export interface ChatmsgOptions {
   'resolve-resume'?: boolean | string;
 }
 
-/** 中国大陆手机号：候选人同意索要后，号码就落在卡片消息的 payload 里 */
 const PHONE_PATTERN = /1[3-9]\d{9}/;
 
-/**
- * 卡片类消息（如候选人同意「索要手机号」后回的那张卡）原本只输出 `[手机号]`，
- * 号码明文其实就在 payload 里。直接抽出来，省掉「还得人工去网页看一眼」这一步（issue #20）。
- */
 export function parsePayload(payload: string): string {
   try {
     const body = JSON.parse(payload || '{}').bodies?.[0];
@@ -43,7 +29,7 @@ export interface MessageSource {
   biz_key: string | null;
 }
 
-/** 按 IM 协议识别来源；同一句话可以手动输入，不能拿正文当按钮标记。 */
+// 用户可手输同样的正文，消息来源只能按协议判定。
 export function parseMessageSource(payload: string): MessageSource {
   const result: MessageSource = { source: 'unknown', ext_type: null, biz_type: null, biz_key: null };
   let data;
@@ -66,7 +52,6 @@ export function parseMessageSource(payload: string): MessageSource {
     }
   }
 
-  // fe-imb-pc 4.12.8：TEXT=1、SYSTEM=200、ASK_EXCHANGE=206、RESULT=207。
   switch (result.ext_type) {
     case '1':
       if (result.biz_type === '' || result.biz_type === '1') result.source = 'chat';
@@ -92,7 +77,6 @@ export async function chatmsg(page: RecruitPage, options: ChatmsgOptions): Promi
     throw new Error('对方 imId 不能为空（取 chatlist 结果里的 im_id）');
   }
 
-  // 落到 LPT 同源页面拿 cookie/imId（消息走 api-lpt 接口）；旧 /im 路由已 404，改用 /recommend
   await navigateToLpt(page, '/recommend', 3);
 
   const imId = await readLptImId(page);
@@ -149,7 +133,6 @@ export async function chatmsg(page: RecruitPage, options: ChatmsgOptions): Promi
     }
   }
 
-  // 接口按时间倒序返回，翻转成正序（旧→新）方便阅读
   return list.map((item: any, index: number) => {
     const card = cards[index];
     const ts = item.msgTime ? new Date(Number(item.msgTime)) : null;
@@ -168,7 +151,6 @@ export async function chatmsg(page: RecruitPage, options: ChatmsgOptions): Promi
   }).reverse();
 }
 
-/** 聊天消息命令定义 */
 export const chatmsgCommand = {
   name: 'chatmsg',
   description: '查看与某候选人的聊天记录（招聘端）',

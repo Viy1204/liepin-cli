@@ -1,8 +1,3 @@
-/**
- * Skill 管理命令
- * 把 skills/liepin-cli/SKILL.md 安装到 ~/.claude/skills/，让 Claude Code 自动发现
- */
-
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { existsSync, mkdirSync, copyFileSync, readdirSync, statSync } from 'fs';

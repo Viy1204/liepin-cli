@@ -1,7 +1,3 @@
-/**
- * 猎聘推荐候选人命令
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import { RECOMMEND_COLUMNS } from '../common/utils.js';
 import { LIEPIN_LPT_API, lptFetch, navigateToLpt } from '../common/lpt-utils.js';
@@ -66,7 +62,6 @@ function mapRecommendCandidate(item: any) {
 export async function recommend(page: RecruitPage, options: RecommendOptions): Promise<any[]> {
   const { jobId = '', limit = 20 } = options;
 
-  // 导航到推荐页面
   await navigateToLpt(page, '/recommend', 2);
 
   const initBody = new URLSearchParams({
@@ -91,16 +86,13 @@ export async function recommend(page: RecruitPage, options: RecommendOptions): P
     { body: buildRecommendBody(ejobId, limit) },
   );
 
-  // 处理响应
   if (response.flag !== 1 || !Array.isArray(response.data?.list)) {
     throw new Error('获取推荐候选人失败：' + (response?.message || response?.msg || '未知错误'));
   }
 
-  // 映射结果
   return response.data.list.slice(0, Number(limit) || 20).map(mapRecommendCandidate);
 }
 
-/** 推荐候选人命令定义 */
 export const recommendCommand = {
   name: 'recommend',
   description: '查看推荐候选人',

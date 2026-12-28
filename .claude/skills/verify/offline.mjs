@@ -63,10 +63,10 @@ ChildProcess.prototype.spawn = function (options) {
 };
 
 if (scenario) {
-  const { CdpBrowser } = await import('./dist/browser/cdp_browser.js');
+  const { CdpBrowser } = await import('../../../dist/browser/cdp_browser.js');
   const trace = event => appendFileSync('trace', event + '\n');
   if (scenario === 'message') {
-    const { greetCommand } = await import('./dist/toolset/greet.js');
+    const { greetCommand } = await import('../../../dist/toolset/greet.js');
     const greet = greetCommand.func;
     greetCommand.func = (page, options) => {
       assert.equal(options.message, '--fixture');
@@ -74,7 +74,7 @@ if (scenario) {
       return greet(page, options);
     };
   }
-  const token = 'fixture-only';
+  const token = 'fixture=only==';
   const api = 'https://api-lpt.liepin.com/api/com.liepin.';
   const routes = new Map([
     [api + 'recruitbff.lpt.recommend.init', 'init'],
@@ -134,7 +134,7 @@ if (scenario) {
         return runInNewContext(`(${fn.toString()})(...${JSON.stringify(args)})`, {
           window: { location: { href: url } },
           document: {
-            cookie: 'XSRF-TOKEN=' + token,
+            cookie: 'other=1; XSRF-TOKEN=' + token + '; last=2',
             querySelectorAll: selector => selector === 'script[src]' ? [{ src: '/fe-lpt-pc/v1.2.3/app.js' }] : [],
           },
           fetch: fixtureFetch,

@@ -1,4 +1,3 @@
-// 临时探测器：按 url 子串找接口，打印 request body 全文 + response 的字段骨架（值脱敏）
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -15,20 +14,21 @@ function skeleton(v, depth = 0) {
     for (const k of Object.keys(v)) o[k] = skeleton(v[k], depth + 1);
     return o;
   }
-  if (typeof v === 'string') return v.length > 24 ? `<str:${v.length}>` : v;
+  if (typeof v === 'string') return `<str:${v.length}>`;
   return typeof v;
 }
 
 const hits = d.all.filter(c => c.url.includes(needle));
 for (const c of hits) {
   console.log('\n========================================================');
-  console.log(c.method, c.responseStatus, c.url);
-  if (c.postData) console.log('--- REQUEST BODY ---\n' + decodeURIComponent(c.postData).slice(0, 1500));
+  console.log(c.method, c.responseStatus);
+  if (c.postData) console.log('Request body length:', c.postData.length);
   try {
     const body = JSON.parse(c.responseBody);
     console.log('--- RESPONSE SKELETON ---\n' + JSON.stringify(skeleton(body), null, 2).slice(0, 2500));
-  } catch {
-    console.log('--- RESPONSE (raw, 非JSON) ---\n' + (c.responseBody || '').slice(0, 300));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    console.log('非 JSON 响应，长度', c.responseBody?.length ?? 0);
   }
 }
 if (!hits.length) console.log('没找到含', needle, '的请求');

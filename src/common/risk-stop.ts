@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { config } from '../config.js';
+import { DEFAULT_CONFIG, getConfig } from '../config.js';
 import { RiskControlError } from './utils.js';
 
 export type RiskStopRecord = {
@@ -20,9 +20,16 @@ export const RISK_STOP_HINT =
   '清除仅是本地确认，不代表猎聘已解除账号限制。';
 
 export function readRiskStop(): RiskStopStatus {
+  const local = readStopIn(DEFAULT_CONFIG.configDir);
+  if (local.blocked) return local;
+  const { configDir } = getConfig();
+  return configDir === DEFAULT_CONFIG.configDir ? local : readStopIn(configDir);
+}
+
+function readStopIn(configDir: string): RiskStopStatus {
   let content: string;
   try {
-    content = readFileSync(join(config.configDir, 'risk-stop.json'), 'utf8');
+    content = readFileSync(join(configDir, 'risk-stop.json'), 'utf8');
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return { blocked: false };
@@ -44,10 +51,11 @@ export function readRiskStop(): RiskStopStatus {
 }
 
 export function recordRiskStop(command: string): void {
+  const { configDir } = getConfig();
   const record: RiskStopRecord = { version: 1, stoppedAt: new Date().toISOString(), command };
-  mkdirSync(config.configDir, { recursive: true });
+  mkdirSync(configDir, { recursive: true });
   try {
-    writeFileSync(join(config.configDir, 'risk-stop.json'), JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+    writeFileSync(join(configDir, 'risk-stop.json'), JSON.stringify(record), { flag: 'wx', mode: 0o600 });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
@@ -61,8 +69,10 @@ export function assertRiskStopAllowed(): void {
 }
 
 export function clearRiskStop(): void {
+  const configured = getConfig().configDir;
+  const configDir = readStopIn(DEFAULT_CONFIG.configDir).blocked ? DEFAULT_CONFIG.configDir : configured;
   try {
-    unlinkSync(join(config.configDir, 'risk-stop.json'));
+    unlinkSync(join(configDir, 'risk-stop.json'));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }

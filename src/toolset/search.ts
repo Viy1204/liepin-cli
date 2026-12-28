@@ -1,7 +1,3 @@
-/**
- * 猎聘人才搜索命令 - 招聘者端
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import {
   WORKYEAR_CODES, DEGREE_CODES, INDUSTRY_CODES,
@@ -18,11 +14,10 @@ export interface SearchOptions {
   industry?: string;
   'user-status'?: string;
   age?: string;
-  page?: number;
+  page?: number | string | boolean;
   limit?: number;
 }
 
-/** 求职状态码表（2026-07 实测，8 及以上服务端返回 0 召回；见 issue #10） */
 export const USER_STATUS_CODES: Record<string, string> = {
   '1': '离职，正在找工作',
   '2': '在职，急寻新工作',
@@ -33,11 +28,10 @@ export const USER_STATUS_CODES: Record<string, string> = {
   '7': '离校，正在找工作',
 };
 
-/** 校验并规范化求职状态：逗号多选，如 "1,2,7"；空串表示不限 */
 export function resolveUserStatus(value: string): string {
   if (!value) return '';
   const codes = value.split(',').map(s => s.trim()).filter(Boolean);
-  const invalid = codes.filter(c => !USER_STATUS_CODES[c]);
+  const invalid = codes.filter(c => !Object.hasOwn(USER_STATUS_CODES, c));
   if (codes.length === 0 || invalid.length > 0) {
     const table = Object.entries(USER_STATUS_CODES).map(([k, v]) => `${k}=${v}`).join('；');
     throw new Error(`--user-status 取值无效：“${value}”。支持逗号多选，码表：${table}`);
@@ -45,7 +39,6 @@ export function resolveUserStatus(value: string): string {
   return codes.join(',');
 }
 
-/** 校验并规范化年龄区间："低,高"（如 "25,35"）；空串表示不限 */
 export function resolveAgeRange(value: string): string {
   if (!value) return '';
   const m = value.trim().match(/^(\d{1,3})\s*,\s*(\d{1,3})$/);
@@ -82,7 +75,6 @@ function resolveAnnualSalary(value: string): { low: string; high: string } {
   };
 }
 
-/** 构建招聘者端人才搜索请求体 */
 export function buildSearchBody(params: {
   city?: string;
   key?: string;
@@ -169,7 +161,6 @@ export function buildSearchBody(params: {
   return form.toString();
 }
 
-/** 映射候选人卡片 */
 export function mapJobCard(item: any, rank: number) {
   const latestWork = item.workExpList?.[0] || {};
   const latestEdu = item.eduExpList?.[0] || {};
@@ -178,7 +169,7 @@ export function mapJobCard(item: any, rank: number) {
     name: item.resName || '',
     title: item.wantJobTitle || latestWork.title || '',
     salary: item.wantSalary || '',
-    // --city 过滤的是现居住地（dqs），显示也必须以现居为准，否则会像"过滤不生效"（issue #13）
+    // dqs 过滤现居地，期望城市另列为 want_city。
     city: item.resDqName || item.wantDq || '',
     want_city: item.wantDq || '',
     experience: item.workYearsShow || '',
@@ -203,11 +194,14 @@ export async function search(page: RecruitPage, options: SearchOptions): Promise
     salary = '',
     degree = '',
     industry = '',
-    page: pageNum = 1,
+    page: startPage = 1,
     limit = 20,
   } = options;
 
-  // 解析参数
+  const pageNum = Number(startPage);
+  if (typeof startPage === 'boolean' || !Number.isSafeInteger(pageNum) || pageNum < 1) {
+    throw new Error('--page 必须是正整数');
+  }
   const cityCode = city === '全国' ? '' : resolveCity(city);
   const workYearCode = resolveWorkYears(experience);
   const eduLevel = resolveEduLevels(degree)[0] || '';
@@ -216,7 +210,6 @@ export async function search(page: RecruitPage, options: SearchOptions): Promise
   const userStatus = resolveUserStatus(options['user-status'] || '');
   const ageRange = resolveAgeRange(options.age || '');
 
-  // 确保在猎聘招聘者页面上
   const currentUrl = await page.evaluate(() => window.location.href);
   if (!String(currentUrl).includes('lpt.liepin.com/search')) {
     console.error('正在跳转到招聘者端搜索人才...');
@@ -226,13 +219,13 @@ export async function search(page: RecruitPage, options: SearchOptions): Promise
   const apiUrl = `${LIEPIN_LPT_API}/api/com.liepin.searchfront4r.b.search`;
   const allJobs: any[] = [];
   const seenIds = new Set<string>();
-  let currentPage = pageNum;
 
-  while (allJobs.length < limit) {
+  const maxPages = 11;
+  for (let offset = 0; offset < maxPages && allJobs.length < limit; offset++) {
     const body = buildSearchBody({
       city: cityCode,
       key: query,
-      currentPage: (currentPage - 1),
+      currentPage: pageNum - 1 + offset,
       workYearCode,
       eduLevel,
       industry: industryCode,
@@ -244,7 +237,6 @@ export async function search(page: RecruitPage, options: SearchOptions): Promise
 
     const data = await lptFetch(page, apiUrl, { body });
 
-    // 检查响应
     if (data.flag !== 1) {
       const msg = data.msg || data.message || JSON.stringify(data).slice(0, 200);
       throw new Error(`搜索失败: ${msg}`);
@@ -262,19 +254,12 @@ export async function search(page: RecruitPage, options: SearchOptions): Promise
       }
     }
 
-    currentPage++;
-
-    // 防止无限循环
-    if (currentPage > pageNum + 10) break;
-
-    // 翻页间隔，避免密集请求触发风控
-    if (allJobs.length < limit) await sleepRandom(800, 2000);
+    if (offset + 1 < maxPages && allJobs.length < limit) await sleepRandom(800, 2000);
   }
 
   return allJobs;
 }
 
-/** 搜索结果列定义 */
 export const SEARCH_COLUMNS = [
   { header: '#', key: 'rank', width: 4 },
   { header: '候选人', key: 'name', width: 10 },
@@ -288,7 +273,6 @@ export const SEARCH_COLUMNS = [
   { header: '简历ID', key: 'resume_id', width: 23, noTruncate: true },
 ];
 
-/** 搜索命令定义 */
 export const searchCommand = {
   name: 'search',
   description: '搜索人才（招聘者端）',

@@ -1,14 +1,3 @@
-/**
- * 猎聘「索要手机号 / 索要简历」命令 - 招聘者端（issue #20）
- *
- * HR 的完整闭环是「打招呼 → 索要手机号 → 索要简历」，后两步以前只能人工点网页。
- * 这两个动作没有可直接调用的 BFF 接口：它们是 IM 会话输入框上方那排快捷按钮
- * （`span.im-ui-action-button.action-phone` / `.action-resume`），点击后由前端组合
- * 多个内部调用发出请求卡片。所以这里走 DOM 点击，而不是伪造接口请求。
- *
- * 会话必须已经存在——先 `liepin greet`，再调这两条命令，否则按钮不渲染。
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import {
   LIEPIN_LPT_API,
@@ -26,7 +15,6 @@ export interface RequestOptions {
   resumeId: string;
 }
 
-/** 按钮类名带语义后缀，直接作为选择器（issue #20 提供、猎聘招聘者端实测存在） */
 const ACTION_SELECTOR: Record<RequestKind, string> = {
   phone: '.im-ui-action-button.action-phone',
   resume: '.im-ui-action-button.action-resume',
@@ -39,30 +27,24 @@ const ACTION_LABEL: Record<RequestKind, string> = {
 
 async function readRequestMessages(page: RecruitPage, oppositeImId: string, afterClick = false): Promise<{ imId: string; list: any[] } | null> {
   if (!oppositeImId) return null;
-  const imId = await readLptImId(page);
-  if (!imId) return null;
-
-  let data;
   try {
-    data = await lptFetch(page, `${LIEPIN_LPT_API}/api/com.liepin.im.b.chat.chat-list`, {
+    const imId = await readLptImId(page);
+    if (!imId) return null;
+    const data = await lptFetch(page, `${LIEPIN_LPT_API}/api/com.liepin.im.b.chat.chat-list`, {
       body: `imUserType=2&imId=${encodeURIComponent(imId)}&imApp=1&oppositeImId=${encodeURIComponent(oppositeImId)}&maxMessageId=&pageSize=20`,
       clientId: '40342',
     });
+    if (data.flag !== 1 || !Array.isArray(data.data?.list)) {
+      throw new Error(`读取聊天记录基线失败: ${data.msg || data.message || '响应缺少消息列表'}`);
+    }
+    return { imId, list: data.data.list };
   } catch (error) {
     if (!afterClick || error instanceof AuthExpiredError || error instanceof RiskControlError) throw error;
     return null;
   }
-  if (data.flag !== 1 || !Array.isArray(data.data?.list)) {
-    if (afterClick) return null;
-    throw new Error(`读取聊天记录基线失败: ${data.msg || data.message || '响应缺少消息列表'}`);
-  }
-  return { imId, list: data.data.list };
 }
 
-/**
- * 前端 fe-imb 4.12.8 从 bizData.bizKey 末位解码请求类型（phone=2 / resume=3），
- * 请求消息的 extType 为 206、bizType 为 4/6/7。三处同时满足才算目标请求。
- */
+// 请求卡片的 bizKey 末位区分手机号（2）和简历（3）。
 function isTargetRequest(item: any, imId: string, kind: RequestKind): boolean {
   if (!imId || String(item.msgSendImId || '') !== imId) return false;
   const source = parseMessageSource(item.payload || '');
@@ -71,10 +53,6 @@ function isTargetRequest(item: any, imId: string, kind: RequestKind): boolean {
   return key.length > 0 && key.endsWith(kind === 'phone' ? '2' : '3');
 }
 
-/**
- * 点完按钮后可能弹二次确认框。只在真的出现了带确认字样的按钮时才点，
- * 没有就什么都不做——猜着点弹窗比不点更危险。
- */
 async function confirmDialogIfPresent(page: RecruitPage): Promise<boolean> {
   return page.evaluate(() => {
     const visible = (el: Element): boolean => {
@@ -93,7 +71,6 @@ async function confirmDialogIfPresent(page: RecruitPage): Promise<boolean> {
   });
 }
 
-/** 读按钮当前状态：点完常见的变化是变灰/变成「已索要」，可作为发送成功的旁证 */
 async function readActionState(page: RecruitPage, selector: string): Promise<{ text: string; disabled: boolean }> {
   return page.evaluate((sel: string) => {
     const el = document.querySelector(sel);
@@ -192,7 +169,6 @@ const REQUEST_COLUMNS = [
   { header: '结果', key: 'message', width: 60 },
 ];
 
-/** 索要手机号命令定义 */
 export const requestPhoneCommand = {
   name: 'request-phone',
   description: '向候选人索要手机号（需先 greet 建立会话）',
@@ -201,7 +177,6 @@ export const requestPhoneCommand = {
   func: requestPhone,
 };
 
-/** 索要简历命令定义 */
 export const requestResumeCommand = {
   name: 'request-resume',
   description: '向候选人索要简历（需先 greet 建立会话）',

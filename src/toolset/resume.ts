@@ -1,12 +1,3 @@
-/**
- * 猎聘简历详情命令 - 招聘者端
- *
- * 走 LPT 接口 com.liepin.rresume.usere.pc.resume-view（抓包确认）：
- *   body: pageParamVo={"resIdEncode":"<简历ID>","sfrom":"R_SEARCH_CONDITION"}
- *   resp: data.resumeDetailVo { baseInfo, jobWant, eduExperiences[], workExperiences[], ... }
- * talentId 接收 search/recommend/talent 返回或 chatmsg 解析后的 resume_id（resIdEncode）。
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import { LIEPIN_LPT_API, lptFetch, navigateToLpt, resolveSfrom } from '../common/lpt-utils.js';
 
@@ -26,7 +17,6 @@ export async function resume(page: RecruitPage, options: ResumeOptions): Promise
     throw new Error('简历 ID（resIdEncode）不能为空');
   }
 
-  // 在 LPT 搜索页下发起请求（带正确 cookie / referer）
   const currentUrl = await page.evaluate(() => window.location.href);
   if (!String(currentUrl).includes('lpt.liepin.com')) {
     await navigateToLpt(page, '/search', 2);
@@ -89,7 +79,6 @@ export async function resume(page: RecruitPage, options: ResumeOptions): Promise
   };
 }
 
-/** 简历命令定义 */
 export const resumeCommand = {
   name: 'resume',
   description: '查看简历详情（招聘者端，传 search/recommend/talent 返回或 chatmsg 解析后的 resume_id）',

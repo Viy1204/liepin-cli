@@ -1,7 +1,3 @@
-/**
- * 工具集模块导出
- */
-
 export * from './login.js';
 export * from './search.js';
 export * from './chatlist.js';

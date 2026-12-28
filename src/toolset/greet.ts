@@ -1,15 +1,3 @@
-/**
- * 猎聘打招呼命令 - 招聘者端
- *
- * 走 LPT 接口 com.liepin.im.b.chat.to-chat2（抓包确认）：
- *   body: usercIdEncode=<候选人 user_id>&ejobId=<职位 id>&imSign=&source=&ext=%7B%7D
- *   resp: { flag:1, data:{} }
- * 发起沟通即「一键打招呼」，未沟通过时会使用职位预设招呼语。
- *
- * 入参兼容 search 返回的 resume_id 或 user_id。传 message 时，会在建立会话后
- * 打开 IM 面板补发自定义文本。
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import {
   LIEPIN_LPT_API,
@@ -128,7 +116,7 @@ async function verifyMessageSent(page: RecruitPage, oppositeImId: string, messag
 async function sendMessageInIm(page: RecruitPage, resumeId: string, oppositeImId: string, message: string, baseline: MessageBaseline | null, source?: string): Promise<boolean> {
   await openResumeImPanel(page, resumeId, source);
 
-  // React 受控组件：keyboard.type 中文输入极慢且易超时，execCommand 才能触发 React 状态更新
+  // 受控输入框需要触发编辑事件，直接赋值不会更新 React 状态。
   await page.evaluate((msg: string) => {
     const el = document.querySelector('.im-ui-textarea') as HTMLTextAreaElement;
     el.focus();
@@ -136,7 +124,6 @@ async function sendMessageInIm(page: RecruitPage, resumeId: string, oppositeImId
     document.execCommand('insertText', false, msg);
   }, message);
 
-  // 输入生效后发送按钮才会从 disabled 变为可用
   await page.waitForSelector('.im-ui-basic-send-btn:not([disabled])', { timeout: 5000 });
   await page.click('.im-ui-basic-send-btn:not([disabled])');
   await sleepRandom(1500, 2500);
@@ -158,7 +145,6 @@ export async function greet(page: RecruitPage, options: GreetOptions): Promise<a
     throw new Error('发送自定义消息需要传入 resume_id；仅传 user_id 时只能发起默认沟通');
   }
 
-  // 落到 LPT 同源页面即可（后续全走 api-lpt 接口 / 自身 resume/detail 导航）；旧 /im 路由已 404，改用 /recommend
   await navigateToLpt(page, '/recommend', 2);
   const resume = looksLikeUserId(targetId)
     ? { resumeId: '', usercId: targetId, imId: '', name: '' }
@@ -167,7 +153,6 @@ export async function greet(page: RecruitPage, options: GreetOptions): Promise<a
   const alreadyHasChat = await hasChat(page, resume.usercId);
   let selectedJob: ChatJob | null = null;
 
-  // 基线读取失败须在任何发送动作前停止。
   const baseline = message ? await readMessageBaseline(page, resume.imId) : null;
 
   if (!alreadyHasChat) {
@@ -220,7 +205,6 @@ export async function greet(page: RecruitPage, options: GreetOptions): Promise<a
   };
 }
 
-/** 打招呼命令定义 */
 export const greetCommand = {
   name: 'greet',
   description: '向候选人打招呼（支持 resume_id + 自定义消息）',

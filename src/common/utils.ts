@@ -1,13 +1,5 @@
-/**
- * 猎聘 CLI 通用工具函数
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 
-/**
- * 登录态失效（cookie 过期 / 被踢下线）时抛出。
- * 与风控区分：风控要等/人工过验证，登录失效必须重新登录，重试再多次也没用。
- */
 export class AuthExpiredError extends Error {
   constructor(message: string) {
     super(message);
@@ -15,11 +7,6 @@ export class AuthExpiredError extends Error {
   }
 }
 
-/**
- * 触发猎聘风控（验证码 / 频率限制 / 反爬虫挑战）时抛出。
- * 上层遇到此错误应立即停止重试，等待或让用户在浏览器中手动完成验证，
- * 连续换方案试探只会加重风控。
- */
 export class RiskControlError extends Error {
   constructor(message: string) {
     super(message);
@@ -27,18 +14,15 @@ export class RiskControlError extends Error {
   }
 }
 
-/** 页面或会话失效时必须停止；继承错误名以保留退出码 3。 */
+// 沿用 RiskControlError 的错误名，保持退出码 3。
 export class PageUnavailableError extends RiskControlError {}
 
-/** 猎聘在登录态失效时返回的 flag 码（实测：-1401 未登录 / -1701 会话失效）。 */
 const AUTH_EXPIRED_FLAGS = new Set([-1401, -1701]);
 const AUTH_EXPIRED_PATTERN = /未登录|登录已?失效|登录超时|重新登录|请先登录|会话失效|身份过期/;
 
-/** 统一的重登指引，各命令报错时附上，避免只丢一个裸错误码。 */
 export const RELOGIN_HINT =
   '请执行 `liepin login` 在浏览器中重新登录招聘者端，登录完成后再重跑本命令。';
 
-/** 判断一个猎聘响应是不是登录态失效。命中 flag 码或 msg 文案都算。 */
 export function isAuthExpiredResponse(data: any): boolean {
   if (!data || typeof data !== 'object') {
     return false;
@@ -50,13 +34,11 @@ export function isAuthExpiredResponse(data: any): boolean {
   return AUTH_EXPIRED_PATTERN.test(msg);
 }
 
-/** 猎聘域名 */
 export const LIEPIN_DOMAIN = 'www.liepin.com';
 export const LIEPIN_API = 'https://api-c.liepin.com';
 export const LIEPIN_LPT_API = 'https://api-lpt.liepin.com';
 export const LIEPIN_IM_API = 'https://api-im.liepin.com';
 
-/** 城市代码映射 */
 export const CITY_CODES: Record<string, string> = {
   '全国': '410', 'all': '410',
   '北京': '010', 'beijing': '010',
@@ -98,7 +80,6 @@ export const CITY_CODES: Record<string, string> = {
   '香港': '100', 'hongkong': '100', 'hk': '100',
 };
 
-/** 工作经验代码 */
 export const WORKYEAR_CODES: Record<string, string> = {
   '不限': '',
   '应届': '1', '应届生': '1',
@@ -110,7 +91,6 @@ export const WORKYEAR_CODES: Record<string, string> = {
   '10年以上': '10$999',
 };
 
-/** 薪资代码 */
 export const SALARY_CODES: Record<string, { low: string; high: string }> = {
   '不限': { low: '', high: '' },
   '3K以下': { low: '0', high: '3' },
@@ -123,14 +103,12 @@ export const SALARY_CODES: Record<string, { low: string; high: string }> = {
   '50K以上': { low: '50', high: '' },
 };
 
-/** 年薪代码 */
 export const YEARSALARY_CODES: Record<string, string> = {
   '不限': '',
   '10万以下': '1', '10-15万': '2', '16-20万': '3',
   '21-30万': '4', '31-50万': '5', '51-100万': '6', '100万以上': '7',
 };
 
-/** 学历代码 */
 export const DEGREE_CODES: Record<string, string> = {
   '不限': '',
   '博士': '010', '硕士': '030', '本科': '040',
@@ -138,7 +116,6 @@ export const DEGREE_CODES: Record<string, string> = {
   '高中': '080', '初中及以下': '090',
 };
 
-/** 行业代码 */
 export const INDUSTRY_CODES: Record<string, string> = {
   '互联网': '010',
   '金融': '020',
@@ -172,7 +149,6 @@ export const INDUSTRY_CODES: Record<string, string> = {
   '其他': '999',
 };
 
-/** 公司规模代码 */
 export const COMPSIZE_CODES: Record<string, string> = {
   '不限': '',
   '0-20人': '1',
@@ -183,66 +159,51 @@ export const COMPSIZE_CODES: Record<string, string> = {
   '10000人以上': '6',
 };
 
-/** 职位类型代码 */
 export const JOBKIND_CODES: Record<string, string> = {
   '不限': '',
   '猎头': '1',
   '企业': '2',
 };
 
-/** 解析城市代码 */
 export function resolveCity(city: string): string {
   if (!city) return CITY_CODES['全国'];
   const normalized = city.toLowerCase().trim();
   return CITY_CODES[normalized] || city;
 }
 
-/** 解析代码映射 */
 export function resolveCode(value: string, codeMap: Record<string, string>): string {
   if (!value) return '';
   const normalized = value.trim();
   return normalized in codeMap ? codeMap[normalized] : value;
 }
 
-/** 解析薪资 */
 export function resolveSalary(salary: string): { low: string; high: string } {
   if (!salary) return { low: '', high: '' };
   const normalized = salary.trim();
   return SALARY_CODES[normalized] || { low: '', high: '' };
 }
 
-/** 随机延迟 */
 export function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/** 随机延迟（人类行为模拟） */
 export function sleepRandom(min: number = 500, max: number = 1500): Promise<void> {
   const delay = Math.floor(Math.random() * (max - min + 1)) + min;
   return sleep(delay);
 }
 
-/** 要求页面已初始化 */
 export function requirePage(page: RecruitPage | null): asserts page is RecruitPage {
   if (!page) {
     throw new Error('页面未初始化。请先调用 launch() 或 navigate()。');
   }
 }
 
-/** 导航到猎聘页面 */
 export async function navigateTo(page: RecruitPage, path: string): Promise<void> {
   const url = path.startsWith('http') ? path : `https://${LIEPIN_DOMAIN}${path}`;
   await page.goto(url, { waitUntil: 'networkidle2' });
   await sleepRandom();
 }
 
-/** 猎聘 API 请求 (api-c.liepin.com / 老 www.liepin.com 域)
- *
- * 与 lptFetch 行为对齐:
- *   - try/catch, 不再裸抛 "Failed to fetch"
- *   - 非 2xx 直接抛带状态码的错误
- *   - 非 JSON 响应抛"可能是反爬虫挑战"
- */
 export async function liepinFetch(page: RecruitPage, url: string, options: RequestInit = {}): Promise<any> {
   const result = await page.evaluate(async (fetchUrl, fetchOptions) => {
     try {
@@ -272,7 +233,6 @@ export async function liepinFetch(page: RecruitPage, url: string, options: Reque
     throw new Error(`猎聘 HTTP ${result.status} (${url}): ${result.text.slice(0, 200)}`);
   }
   if (result.text.trim().startsWith('<')) {
-    // 返回 HTML 绝大多数是被弹回登录页，给出可执行的下一步而不是二选一的猜测
     throw new AuthExpiredError(
       `猎聘返回了 HTML (${url})，通常是登录态失效被弹回登录页（也可能是反爬挑战）。${RELOGIN_HINT}`,
     );
@@ -291,7 +251,6 @@ export async function liepinFetch(page: RecruitPage, url: string, options: Reque
   return parsed;
 }
 
-/** 推荐候选人列定义 */
 export const RECOMMEND_COLUMNS = [
   { header: '姓名', key: 'name', width: 15 },
   { header: '职位', key: 'title', width: 25 },
@@ -301,7 +260,6 @@ export const RECOMMEND_COLUMNS = [
   { header: '学历', key: 'education', width: 10 },
 ];
 
-/** 人才列表列定义 */
 export const TALENT_COLUMNS = [
   { header: '姓名', key: 'name', width: 15 },
   { header: '职位', key: 'title', width: 25 },
