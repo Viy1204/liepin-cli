@@ -14,7 +14,7 @@ export interface SearchOptions {
   industry?: string;
   'user-status'?: string;
   age?: string;
-  page?: number | string;
+  page?: number | string | boolean;
   limit?: number;
 }
 
@@ -199,7 +199,9 @@ export async function search(page: RecruitPage, options: SearchOptions): Promise
   } = options;
 
   const pageNum = Number(startPage);
-  if (!Number.isSafeInteger(pageNum) || pageNum < 1) throw new Error('--page 必须是正整数');
+  if (typeof startPage === 'boolean' || !Number.isSafeInteger(pageNum) || pageNum < 1) {
+    throw new Error('--page 必须是正整数');
+  }
   const cityCode = city === '全国' ? '' : resolveCity(city);
   const workYearCode = resolveWorkYears(experience);
   const eduLevel = resolveEduLevels(degree)[0] || '';

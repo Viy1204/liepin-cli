@@ -185,3 +185,19 @@ test('chatlist diagnoses malformed previews without logging the payload', async 
   assert.match(String(warning.mock.calls[0].arguments), /格式异常/);
   assert.doesNotMatch(String(warning.mock.calls[0].arguments), /private-invalid/);
 });
+
+test('malformed page URLs fall back to search without overriding an explicit source', () => {
+  for (const value of ['http://[', 'https://', 'http://bad:port/recommend']) {
+    assert.equal(resolveSfrom('', value), 'R_SEARCH_CONDITION');
+    assert.equal(resolveSfrom('chat', value), 'R_CHAT');
+    assert.throws(() => resolveSfrom('invalid', value), /--source/);
+  }
+});
+
+test('bare --page and blank values fail before any page evaluation', async () => {
+  for (const value of [true, false, '', '  ', '\t']) {
+    const page = pageFor(() => assert.fail('unexpected request'));
+    page.evaluate = async () => assert.fail('unexpected page evaluation');
+    await assert.rejects(search(page, { query: 'fixture', page: value }), /--page 必须是正整数/);
+  }
+});

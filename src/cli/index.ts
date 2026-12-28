@@ -160,11 +160,15 @@ async function main(): Promise<void> {
   const requiresPage = cmd.requiresPage !== false;
 
   let browser: CdpBrowser | null = null;
+  let admitted = false;
   let busyLockAcquired = false;
   let page: any = null;
 
   try {
-    if (requiresPage) assertRiskStopAllowed();
+    if (requiresPage) {
+      assertRiskStopAllowed();
+      admitted = true;
+    }
 
     for (const arg of cmd.args) {
       if (arg.required && !cmdOptions[arg.name]) {
@@ -193,7 +197,7 @@ async function main(): Promise<void> {
   } catch (error) {
     console.error('错误:', error instanceof Error ? error.message : String(error));
     const name = error instanceof Error ? error.name : '';
-    if (name === 'RiskControlError') {
+    if (admitted && name === 'RiskControlError') {
       try {
         recordRiskStop(command);
       } catch (writeError) {

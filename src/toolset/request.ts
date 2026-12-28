@@ -27,24 +27,21 @@ const ACTION_LABEL: Record<RequestKind, string> = {
 
 async function readRequestMessages(page: RecruitPage, oppositeImId: string, afterClick = false): Promise<{ imId: string; list: any[] } | null> {
   if (!oppositeImId) return null;
-  const imId = await readLptImId(page);
-  if (!imId) return null;
-
-  let data;
   try {
-    data = await lptFetch(page, `${LIEPIN_LPT_API}/api/com.liepin.im.b.chat.chat-list`, {
+    const imId = await readLptImId(page);
+    if (!imId) return null;
+    const data = await lptFetch(page, `${LIEPIN_LPT_API}/api/com.liepin.im.b.chat.chat-list`, {
       body: `imUserType=2&imId=${encodeURIComponent(imId)}&imApp=1&oppositeImId=${encodeURIComponent(oppositeImId)}&maxMessageId=&pageSize=20`,
       clientId: '40342',
     });
+    if (data.flag !== 1 || !Array.isArray(data.data?.list)) {
+      throw new Error(`读取聊天记录基线失败: ${data.msg || data.message || '响应缺少消息列表'}`);
+    }
+    return { imId, list: data.data.list };
   } catch (error) {
     if (!afterClick || error instanceof AuthExpiredError || error instanceof RiskControlError) throw error;
     return null;
   }
-  if (data.flag !== 1 || !Array.isArray(data.data?.list)) {
-    if (afterClick) return null;
-    throw new Error(`读取聊天记录基线失败: ${data.msg || data.message || '响应缺少消息列表'}`);
-  }
-  return { imId, list: data.data.list };
 }
 
 // 请求卡片的 bizKey 末位区分手机号（2）和简历（3）。

@@ -61,9 +61,8 @@ function loadConfigFile(): Record<string, any> {
   }
 }
 
-export function getConfig() {
-  const fileConfig = loadConfigFile();
-  return { ...DEFAULT_CONFIG, ...fileConfig };
-}
+let cachedConfig: typeof DEFAULT_CONFIG | undefined;
 
-export const config = getConfig();
+export function getConfig() {
+  return cachedConfig ??= { ...DEFAULT_CONFIG, ...loadConfigFile() };
+}

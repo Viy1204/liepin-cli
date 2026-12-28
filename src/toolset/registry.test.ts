@@ -50,10 +50,11 @@ const docs = {
 function checkDocs({ readme, skill, agents, verify }: typeof docs) {
   function checkOptions(name: string, text: string) {
     if (['--version', '--help', 'help'].includes(name) && !text.trim()) return;
+    if (name === '<命令>' && text.trim() === '--help') return;
     const command = allCommands.find(c => c.name === name);
     assert.ok(command, '未知命令 ' + name);
     for (const [, key] of text.matchAll(/--([\w-]+)/g)) {
-      assert.ok(key === 'json' || command.args.some(a => a.name === key), name + ' 未声明 --' + key);
+      assert.ok(['json', 'help', 'version'].includes(key) || command.args.some(a => a.name === key), name + ' 未声明 --' + key);
     }
   }
 
@@ -75,7 +76,8 @@ function checkDocs({ readme, skill, agents, verify }: typeof docs) {
       'liepin risk --json', '只有用户人工核验后才能执行 `liepin risk --clear`', '会话 Cookie 可能失效']) {
       assert.ok(text.includes(phrase), '缺少安全约束 ' + phrase);
     }
-    for (const [, name, args] of text.matchAll(/^liepin ([\w-]+)(.*)$/gm)) checkOptions(name, args);
+    for (const [, name, args] of text.matchAll(/^[ \t]*liepin[ \t]+(\S+)(.*)$/gm)) checkOptions(name, args);
+    for (const [, name, args] of text.matchAll(/`liepin[ \t]+([^\s`]+)([^`\n]*)`/g)) checkOptions(name, args);
   }
   for (const text of [readme, skill]) {
     assert.match(text, /confirmed: false/);
@@ -89,6 +91,7 @@ function checkDocs({ readme, skill, agents, verify }: typeof docs) {
 test('docs: CLI and safety contracts', () => checkDocs(docs));
 
 for (const [key, before, after] of [
+  ['readme', '`liepin login --timeout 300`', '`liepin login --nonexistent-flag 300`'],
   ['readme', '| `risk` |', '| `quit` |'],
   ['readme', '`--jobId`、`--limit`', '`--jobid`、`--limit`'],
   ['readme', '`--source` |', '`--json` |'],
@@ -104,5 +107,16 @@ for (const [key, before, after] of [
   test('docs: reject ' + key + ' drift in ' + before, () => {
     assert.ok(docs[key].includes(before));
     assert.throws(() => checkDocs({ ...docs, [key]: docs[key].replaceAll(before, after) }), assert.AssertionError);
+  });
+}
+
+for (const example of [
+  '`liepin fake-cmd --nonexistent-flag`',
+  '  liepin fake-cmd --bad',
+  '\tliepin search fixture --bad',
+  '试用 `liepin login --nonexistent-flag 300`。',
+]) {
+  test('docs: reject example ' + example, () => {
+    assert.throws(() => checkDocs({ ...docs, readme: docs.readme + '\n' + example }), /未知命令|未声明/);
   });
 }

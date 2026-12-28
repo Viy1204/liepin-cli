@@ -71,3 +71,50 @@ test('reject repeated or transplanted approvals even if limits have room', () =>
   assert.throws(() => inspect('src/common/other.ts', note), /unapproved/);
   assert.throws(() => inspect('src/common/utils.ts', ''), /unused approvals/);
 });
+
+for (const [name, file, input, expected] of [
+  ['generic as', 'a.ts', 'export const x = 10 as NonNullable<number> / 2 // @ts-ignore UNAPPROVED COMMENT', ['// @ts-ignore UNAPPROVED COMMENT']],
+  ['generic block', 'a.ts', 'export const x = 10 as NonNullable<number> / 2 /* UNAPPROVED BLOCK */ / 1;', ['/* UNAPPROVED BLOCK */']],
+  ['satisfies', 'a.ts', 'export const x = 10 satisfies NonNullable<number> / 2 // UNAPPROVED COMMENT', ['// UNAPPROVED COMMENT']],
+  ['nested generic', 'a.mts', 'const x = n as Pick<Foo, keyof Foo>["x"] / 2 /* yes */ / 3;', ['/* yes */']],
+  ['Annex B', 'a.cjs', '<!-- UNAPPROVED CJS COMMENT\nmodule.exports = 1;\n--> SECOND UNAPPROVED COMMENT', ['<!-- UNAPPROVED CJS COMMENT', '--> SECOND UNAPPROVED COMMENT']],
+  ['Annex B raw content', 'a.cjs', 'x(); <!-- "/*\n  --> /[\nconst r = /[/*]/; // end', ['<!-- "/*', '--> /[', '// end']],
+  ['Annex B literals', 'a.cjs', 'const a = "<!--", b = /-->/; i-->0; // ok', ['// ok']],
+  ['TSX closing tag', 'a.tsx', 'export const el = <div>hello</div>; // UNAPPROVED TSX COMMENT', ['// UNAPPROVED TSX COMMENT']],
+  ['JSX trivia', 'a.jsx', 'const el = <div title="/*no*/"> // no {/* yes */}<b>/*no*/</b></div>; // tail', ['/* yes */', '// tail']],
+  ['script closing attributes', 'a.html', '<script></script foo><!-- UNAPPROVED --><script></script>', ['<!-- UNAPPROVED -->']],
+  ['unquoted apostrophe', 'a.html', "<div title=a'b><!-- UNAPPROVED --></div>'", ['<!-- UNAPPROVED -->']],
+  ['unquoted double quote', 'a.htm', '<div title=a"b other = "<!--no-->"><!-- yes --></div>"', ['<!-- yes -->']],
+  ['Annex B script', 'a.html', '<script>\n<!-- UNAPPROVED\nvar a = 1;\n</script>', ['<!-- UNAPPROVED']],
+  ['Annex B close', 'a.html', '<script>const s = "<!--";\n  --> yes\n</script foo><!-- tail -->', ['--> yes', '<!-- tail -->']],
+  ['URL argument', 'a.css', 'a { background: url( /* UNAPPROVED */ "https://example.invalid" ); }', ['/* UNAPPROVED */']],
+  ['URL trivia', 'a.css', 'a{background:URL(/* one *//* two */"/* no */" /* three */)}', ['/* one */', '/* two */', '/* three */']],
+  ['shell substitution', 'a.sh', "x=\"a $(echo \"b'c\")\"\n# UNAPPROVED SHELL COMMENT\necho \\'", ['# UNAPPROVED SHELL COMMENT']],
+  ['nested shell substitutions', 'a.bash', 'x="$(echo "$(printf "# no")" # one\n)" # two', ['# one', '# two']],
+  ['YAML anchor', 'ci.yml', 'name: probe\nrun: &cmd |\n  # literal inside anchored block scalar', []],
+  ['YAML anchored step', 'ci.yml', '- &step |\n  # script text\n- next # tail', ['# tail']],
+  ['YAML tagged anchor', 'ci.yaml', 'run: !!str &cmd >- # start\n  # literal\nnext: test # tail', ['# start', '# tail']],
+]) {
+  test(name, () => {
+    assert.deepEqual(scanComments(file, input).map(c => c.text), expected);
+    if (expected.length) assert.throws(() => inspect(file, input), /unapproved comment/);
+    else assert.deepEqual(inspect(file, input), { count: 0, lines: 0 });
+  });
+}
+
+for (const declaration of [
+  'interface Foo { x: number }',
+  'enum E { A = 1 }',
+  'namespace N { export const a = 1; }',
+  'try {} catch {}',
+  'type Num = number',
+]) {
+  for (const regex of ['/[/*]/', '/[//]/']) {
+    test('regex ' + regex + ' after ' + declaration, () => {
+      const input = declaration + '\n' + regex + ".test('x');" +
+        (declaration.startsWith('interface') ? '\nexport const ok: Foo = { x: 1 };' : '');
+      assert.deepEqual(inspect('a.ts', input), { count: 0, lines: 0 });
+      assert.throws(() => inspect('a.ts', input + ' // comment'), /unapproved comment/);
+    });
+  }
+}

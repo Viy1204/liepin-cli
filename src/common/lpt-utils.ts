@@ -30,7 +30,13 @@ export function resolveSfrom(source?: string, pageUrl?: string): string {
     throw new Error(`不支持的来源参数 --source=${trimmed}；可选：search | recommend | talent | chat`);
   }
   if (pageUrl) {
-    const path = new URL(pageUrl, 'https://lpt.liepin.com').pathname;
+    let path;
+    try {
+      path = new URL(pageUrl, 'https://lpt.liepin.com').pathname;
+    } catch (error) {
+      if (error instanceof TypeError) return SFROM_BY_SOURCE.search;
+      throw error;
+    }
     for (const [pattern, code] of PATH_TO_SFROM) {
       if (pattern.test(path)) return code;
     }

@@ -14,7 +14,7 @@ import {
   safeGoto,
 } from '../common/lpt-utils.js';
 import { CdpBrowser, closeRemoteBrowser, probeRemoteHeadless } from '../browser/cdp_browser.js';
-import { config } from '../config.js';
+import { getConfig } from '../config.js';
 
 export interface LoginOptions {
   timeout?: number;
@@ -28,7 +28,7 @@ const SESSION_PROBE_URL = `${LIEPIN_LPT_API}/api/com.liepin.recruitbff.lpt.jobma
 const LOGIN_RATE_LIMIT = 3;
 const RATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-function historyFile(dir: string = config.configDir): string {
+function historyFile(dir: string = getConfig().configDir): string {
   return join(dir, 'login-history.json');
 }
 
@@ -52,7 +52,7 @@ export function readRecentLogins(now: number = Date.now(), dir?: string): number
 
 export function recordLogin(now: number = Date.now(), dir?: string): void {
   try {
-    const target = dir ?? config.configDir;
+    const target = dir ?? getConfig().configDir;
     mkdirSync(target, { recursive: true });
     const list = [...readRecentLogins(now, dir), now];
     writeFileSync(historyFile(dir), JSON.stringify({ interactive: list }));

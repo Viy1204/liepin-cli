@@ -340,12 +340,14 @@ test('invalid config cannot silently redirect to a default profile', async () =>
   const fixture = makeRiskFixture();
   try {
     writeFileSync(join(dirname(fixture.stopPath), 'config.json'), 'private-invalid-config');
-    await assert.rejects(fixture.run('risk', '--json'), (error: any) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, /config.json/);
-      assert.doesNotMatch(error.stderr, /private-invalid-config/);
-      return true;
-    });
+    for (const args of [['risk', '--json'], ['login', '--force']]) {
+      await assert.rejects(fixture.run(...args), (error: any) => {
+        assert.equal(error.code, 1);
+        assert.match(error.stderr, /^错误: [^\n]*config\.json[^\n]*\r?\n?$/);
+        assert.doesNotMatch(error.stderr, /private-invalid-config/);
+        return true;
+      });
+    }
     assert.deepEqual(fixture.calls(), []);
   } finally { fixture.cleanup(); }
 });
@@ -376,4 +378,81 @@ test('busy cleanup reports malformed records without hiding a risk stop', async 
     });
     assert.equal(readFileSync(fixture.busyPath, 'utf8'), 'private-damaged');
   } finally { fixture.cleanup(); }
+});
+
+test('broken config leaves help, version and skill installation usable', async () => {
+  const fixture = makeRiskFixture();
+  try {
+    writeFileSync(join(dirname(fixture.stopPath), 'config.json'), '{private-invalid');
+    for (const args of [['--help'], ['help'], ['--version'], ['skill', '--json']]) {
+      const { stdout, stderr } = await fixture.run(...args);
+      assert.equal(stderr, '');
+      if (args[0] === 'skill') assert.equal(JSON.parse(stdout).success, true);
+      else assert.match(stdout, args[0] === '--version' ? /liepin-cli v/ : /命令:/);
+    }
+    assert.deepEqual(fixture.calls(), []);
+  } finally { fixture.cleanup(); }
+});
+
+test('an existing stop outranks a broken config before any browser probe', async () => {
+  const fixture = makeRiskFixture();
+  try {
+    const record = { version: 1, stoppedAt: '2026-01-01T00:00:00.000Z', command: 'greet' };
+    writeFileSync(fixture.stopPath, JSON.stringify(record));
+    writeFileSync(join(dirname(fixture.stopPath), 'config.json'), '{private-invalid');
+    for (const args of [['search', 'fixture', '--json'], ['login', '--force']]) {
+      await assert.rejects(fixture.run(...args), (error: any) => {
+        assert.equal(error.code, 3);
+        assert.match(error.stderr, /^错误: .*本地停止记录阻止/);
+        assert.doesNotMatch(error.stderr, /config\.json|file:\/\/|保存失败/);
+        return true;
+      });
+    }
+    const { stdout, stderr } = await fixture.run('risk', '--json');
+    assert.equal(stderr, '');
+    const { message, ...status } = JSON.parse(stdout);
+    assert.match(message, /停止/);
+    assert.deepEqual(status, { ...record, blocked: true });
+    assert.equal(readFileSync(fixture.stopPath, 'utf8'), JSON.stringify(record));
+    assert.deepEqual(fixture.calls(), []);
+  } finally { fixture.cleanup(); }
+});
+
+test('a valid configDir override still protects its existing stop', async () => {
+  const fixture = makeRiskFixture();
+  try {
+    const dir = join(dirname(fixture.stopPath), 'alternate');
+    mkdirSync(dir);
+    writeFileSync(join(dirname(fixture.stopPath), 'config.json'), JSON.stringify({ configDir: dir }));
+    writeFileSync(join(dir, 'risk-stop.json'), JSON.stringify({ version: 1, stoppedAt: '2026-01-01T00:00:00.000Z', command: 'search' }));
+    await assert.rejects(fixture.run('login', '--force'), { code: 3 });
+    assert.equal(JSON.parse((await fixture.run('risk', '--json')).stdout).command, 'search');
+    assert.equal(existsSync(fixture.stopPath), false);
+    assert.deepEqual(fixture.calls(), []);
+  } finally { fixture.cleanup(); }
+});
+
+test('test runner includes root and nested suites, fails on empty builds and propagates failures', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'liepin-test-runner-'));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const run = () => exec(process.execPath, [join(__dirname, '../../scripts/run-tests.mjs')], { cwd, env });
+  try {
+    mkdirSync(join(cwd, 'dist', 'a', 'b'), { recursive: true });
+    mkdirSync(join(cwd, 'scripts'));
+    await assert.rejects(run(), (error: any) => /No compiled tests/.test(error.stderr));
+    const files = ['scripts/check-comments.test.mjs', 'dist/top.test.js', 'dist/a/b/deep test.test.js'];
+    for (const file of files) {
+      writeFileSync(join(cwd, file), 'console.log(' + JSON.stringify('executed ' + file) + ')');
+    }
+    writeFileSync(join(cwd, 'dist/a/b/ordinary.js'), 'throw Error("not a test")');
+    const { stdout } = await run();
+    for (const name of files) {
+      assert.ok(stdout.includes('executed ' + name), stdout);
+    }
+    writeFileSync(join(cwd, 'dist/a/b/failing.test.js'), 'throw Error("deep failure")');
+    await assert.rejects(run(), { code: 1 });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

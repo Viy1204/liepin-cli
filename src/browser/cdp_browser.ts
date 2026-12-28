@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import puppeteer, { type Browser } from 'puppeteer-core';
-import { config } from '../config.js';
+import { getConfig } from '../config.js';
 import { isRiskPageUrl, RiskControlError, RISK_PAGE_HINT, safeGoto } from '../common/lpt-utils.js';
 import { RecruitPageSession, type RecruitPage } from './recruit-page.js';
 
@@ -178,13 +178,14 @@ export class CdpBrowser {
   private page: RecruitPageSession | null = null;
   private connectionAbort: AbortController | null = null;
   private options: BrowserOptions;
+  private readonly config = getConfig();
 
   constructor(options: BrowserOptions = {}) {
     this.options = {
       headless: options.headless ?? resolveHeadlessFromEnv(),
-      proxy: options.proxy ?? config.proxy,
-      userDataDir: options.userDataDir ?? config.userDataDir,
-      chromePath: options.chromePath ?? config.chromePath,
+      proxy: options.proxy ?? this.config.proxy,
+      userDataDir: options.userDataDir ?? this.config.userDataDir,
+      chromePath: options.chromePath ?? this.config.chromePath,
       allowRiskPage: options.allowRiskPage === true,
     };
   }
@@ -238,7 +239,7 @@ export class CdpBrowser {
         allowRiskPage: this.options.allowRiskPage,
         signal: connectionAbort.signal,
       });
-      await this.page.setViewport({ width: config.viewport.width, height: config.viewport.height });
+      await this.page.setViewport({ width: this.config.viewport.width, height: this.config.viewport.height });
       return this.page;
     } catch (error) {
       await this.disconnect();
@@ -253,7 +254,7 @@ export class CdpBrowser {
     }
 
     const userArgs = [
-      `--window-size=${config.viewport.width},${config.viewport.height}`,
+      `--window-size=${this.config.viewport.width},${this.config.viewport.height}`,
       '--hide-crash-restore-bubble',
       ...(this.options.headless ? LAUNCH_ARGS_HEADLESS_SCREEN : []),
       ...(this.options.proxy ? [`--proxy-server=${this.options.proxy}`] : []),

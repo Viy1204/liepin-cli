@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -24,11 +25,6 @@ const approved = {
 };
 
 const lineBreak = /[\r\n\u2028\u2029]/;
-const controlHeads = new Set(['if', 'while', 'for', 'with', 'catch', 'switch']);
-const beforeExpression = new Set([
-  'return', 'throw', 'case', 'delete', 'void', 'typeof', 'new', 'in', 'instanceof',
-  'yield', 'await', 'else', 'do', 'default', 'extends'
-]);
 
 function lineEnd(source, start) {
   let end = start;
@@ -50,150 +46,62 @@ function quotedEnd(source, start) {
   throw new Error('Unterminated string at offset ' + start);
 }
 
-function regexEnd(source, start) {
-  let inClass = false;
-  for (let i = start + 1; i < source.length && !lineBreak.test(source[i]); i++) {
-    const ch = source[i];
-    if (ch === '\\') i++;
-    else if (ch === '[') inClass = true;
-    else if (ch === ']') inClass = false;
-    else if (ch === '/' && !inClass) {
-      while (/[a-z]/i.test(source[i + 1] ?? '')) i++;
-      return i + 1;
+function literalRanges(source, file) {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const ranges = new Map();
+  function visit(node) {
+    if (ts.isLiteralExpression(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) {
+      const start = ts.isJsxText(node) ? node.pos : node.getStart(tree);
+      ranges.set(start, node);
+    } else {
+      ts.forEachChild(node, visit);
     }
   }
-  return null;
+  visit(tree);
+  return ranges;
 }
 
-function scanJsComments(source) {
+function scanJsComments(source, file = 'inline.cjs') {
   const comments = [];
-  const templateBraceDepths = [];
-  const controlParens = [];
-  const blockBraces = [];
-  const bodies = [];
-  let beforeAsync = '';
-  const word = /[$_\p{ID_Start}][$\p{ID_Continue}]*/uy;
-  let canStartRegex = true;
-  let inTemplate = false;
-  let previous = '';
+  const annexB = /\.cjs$/i.test(file);
+  let ranges = literalRanges(source, file);
+  let lineStart = true;
   let i = 0;
-  if (source.startsWith('#!')) {
-    i = lineEnd(source, 0);
-    comments.push({ start: 0, end: i });
-  }
-  while (i < source.length) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (inTemplate) {
-      if (ch === '\\') i += 2;
-      else if (ch === '`') {
-        inTemplate = false;
-        canStartRegex = false;
-        previous = 'value';
-        i++;
-      } else if (ch === '$' && next === '{') {
-        templateBraceDepths.push(0);
-        inTemplate = false;
-        canStartRegex = true;
-        previous = '(';
-        i += 2;
-      } else i++;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      i++;
-      continue;
-    }
-    if (ch === '/' && (next === '/' || next === '*')) {
-      const end = next === '/' ? lineEnd(source, i + 2) : blockEnd(source, i + 2, '*/');
+  while (i <= source.length) {
+    const literal = ranges.get(i);
+    if (literal) {
+      if (literal.isUnterminated || literal.end === i) throw new Error('Unterminated literal at offset ' + i);
+      lineStart = false;
+      i = literal.end;
+    } else if (source.startsWith('/*', i)) {
+      const end = blockEnd(source, i + 2, '*/');
+      comments.push({ start: i, end });
+      lineStart ||= lineBreak.test(source.slice(i, end));
+      i = end;
+    } else if (source.startsWith('//', i) || (!i && source.startsWith('#!'))) {
+      const end = lineEnd(source, i);
       comments.push({ start: i, end });
       i = end;
-      continue;
-    }
-    if (ch === '`') {
-      inTemplate = true;
+    } else if (annexB && (source.startsWith('<!--', i) || (lineStart && source.startsWith('-->', i)))) {
+      const end = lineEnd(source, i);
+      comments.push({ start: i, end });
+      source = source.slice(0, i) + '//' + ' '.repeat(end - i - 2) + source.slice(end);
+      ranges = literalRanges(source, file);
+      i = end;
+    } else {
+      if (lineBreak.test(source[i])) lineStart = true;
+      else if (!/\s/.test(source[i])) lineStart = false;
       i++;
-      continue;
     }
-    if (ch === '"' || ch === "'") {
-      i = quotedEnd(source, i);
-      previous = 'value';
-      canStartRegex = false;
-      continue;
-    }
-    if (ch === '/' && canStartRegex) {
-      const end = regexEnd(source, i);
-      if (end !== null) {
-        i = end;
-        canStartRegex = false;
-        previous = 'value';
-        continue;
-      }
-    }
-    word.lastIndex = i;
-    const token = word.exec(source);
-    if (token) {
-      const name = token[0];
-      const member = previous === '.' || previous === '#';
-      if (name === 'async') beforeAsync = previous;
-      if (!member && (name === 'function' || name === 'class')) {
-        const left = previous === 'async' ? beforeAsync : previous;
-        bodies.push({
-          parens: controlParens.length, braces: blockBraces.length,
-          declaration: ['', ';', '}', '{', 'default', 'export', 'declare', 'abstract'].includes(left),
-        });
-      }
-      canStartRegex = !member && (beforeExpression.has(name) ||
-        (name === 'of' && controlParens.at(-1) === 'for' && !canStartRegex));
-      previous = member ? 'value' : previous === 'for' && name === 'await' ? 'for' : name;
-      i = word.lastIndex;
-      continue;
-    }
-    if (source.startsWith('...', i)) {
-      i += 3;
-      canStartRegex = true;
-      previous = '...';
-      continue;
-    }
-    if ([';', ':', ','].includes(ch) && bodies.at(-1)?.parens === controlParens.length &&
-        bodies.at(-1).braces === blockBraces.length) bodies.pop();
-    if (ch === '(') {
-      controlParens.push(controlHeads.has(previous) ? previous : '');
-      canStartRegex = true;
-    } else if (ch === ')') {
-      canStartRegex = Boolean(controlParens.pop());
-    } else if (ch === '{') {
-      if (templateBraceDepths.length) templateBraceDepths[templateBraceDepths.length - 1]++;
-      const body = bodies.at(-1);
-      if (body && body.parens === controlParens.length && body.braces === blockBraces.length) {
-        blockBraces.push(bodies.pop().declaration);
-      } else {
-        blockBraces.push(['', ')', ';', '{', '}', 'else', 'do', 'try', 'finally'].includes(previous));
-      }
-      canStartRegex = true;
-    } else if (ch === '}') {
-      if (templateBraceDepths.at(-1) === 0) {
-        templateBraceDepths.pop();
-        inTemplate = true;
-      } else {
-        if (templateBraceDepths.length) templateBraceDepths[templateBraceDepths.length - 1]--;
-        canStartRegex = blockBraces.pop() ?? false;
-      }
-    } else if ((ch === '+' || ch === '-') && next === ch) {
-      i++;
-    } else if (ch !== '!') {
-      canStartRegex = ch !== ']' && ch !== '.' && !/[0-9]/.test(ch);
-    }
-    previous = ch;
-    i++;
   }
-  if (inTemplate || templateBraceDepths.length) throw new Error('Unterminated template');
   return comments;
 }
 
 function scanShellComments(source) {
   const comments = [];
   const heredocs = [];
+  const substitutions = [];
+  let doubleQuoted = false;
   let arithmetic = 0;
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
@@ -210,10 +118,20 @@ function scanShellComments(source) {
       heredocs.length = 0;
     } else if (ch === '\\') {
       i++;
+    } else if (ch === '"') {
+      doubleQuoted = !doubleQuoted;
+    } else if (source.startsWith('$(', i) && source[i + 2] !== '(') {
+      substitutions.push(doubleQuoted);
+      doubleQuoted = false;
+      i++;
+    } else if (doubleQuoted) {
+      continue;
     } else if (ch === "'") {
       i = blockEnd(source, i + 1, "'") - 1;
-    } else if (ch === '"') {
-      i = quotedEnd(source, i) - 1;
+    } else if (substitutions.length && !arithmetic && ch === ')') {
+      doubleQuoted = substitutions.pop();
+    } else if (substitutions.length && ch === '(' && source[i + 1] !== '(' && !arithmetic) {
+      substitutions.push(false);
     } else if (ch === '#' && (!i || /[\s;()|&<>]/.test(source[i - 1]))) {
       const end = lineEnd(source, i);
       comments.push({ start: i, end });
@@ -235,6 +153,7 @@ function scanShellComments(source) {
       i += match[0].length - 1;
     }
   }
+  if (doubleQuoted || substitutions.length) throw new Error('Unterminated shell substitution or quote');
   if (heredocs.length) throw new Error('Unterminated heredoc');
   return comments;
 }
@@ -268,6 +187,8 @@ function scanYamlComments(source) {
       } else if (ch === '#' && (!i || /\s/.test(line[i - 1]))) {
         comments.push({ start: base + i, end: base + line.length });
         break;
+      } else if (atStart && (ch === '&' || ch === '!')) {
+        while (i + 1 < line.length && !/\s/.test(line[i + 1])) i++;
       } else if (atStart && (ch === "'" || ch === '"')) {
         quote = ch;
       } else if (atStart && /^[|>](?:[+-]?[1-9]?|[1-9][+-])(?:\s+#.*|\s*)$/.test(line.slice(i))) {
@@ -275,7 +196,7 @@ function scanYamlComments(source) {
         block = { parentIndent, contentIndent: width ? parentIndent + Number(width[0]) : null };
         atStart = false;
       } else if (!/\s/.test(ch)) {
-        if (atStart && ch === '-' && /^-\s+[^|>\s]/.test(line.slice(i))) {
+        if (atStart && ch === '-' && /^-\s+[^|>&!\s]/.test(line.slice(i))) {
           parentIndent = i + 1 + line.slice(i + 1).search(/\S/);
         }
         atStart = '[{,'.includes(ch) || ((ch === ':' || (atStart && ch === '-')) && /\s/.test(line[i + 1] ?? ''));
@@ -300,7 +221,8 @@ function scanCssComments(source) {
     } else if (source.slice(i, i + 4).toLowerCase() === 'url(' && !/[\w-]/.test(source[i - 1] ?? '')) {
       i += 4;
       while (/\s/.test(source[i] ?? '')) i++;
-      if (source[i] === '"' || source[i] === "'") i = quotedEnd(source, i) - 1;
+      if (source.startsWith('/*', i)) i--;
+      else if (source[i] === '"' || source[i] === "'") i = quotedEnd(source, i) - 1;
       else while (i < source.length && source[i] !== ')') i += source[i] === '\\' ? 2 : 1;
     }
   }
@@ -324,24 +246,27 @@ function scanHtmlComments(source) {
     }
     i += tag[0].length;
     while (i < source.length && source[i] !== '>') {
-      const ch = source[i++];
-      if (ch === '"' || ch === "'") i = blockEnd(source, i, ch);
+      if (source[i++] !== '=') continue;
+      while (/\s/.test(source[i] ?? '')) i++;
+      const quote = source[i];
+      if (quote === '"' || quote === "'") i = blockEnd(source, i + 1, quote);
+      else while (i < source.length && !/[\s>]/.test(source[i])) i++;
     }
     i++;
     const name = tag[2].toLowerCase();
     if (tag[1] || !['script', 'style', 'textarea', 'title'].includes(name)) continue;
-    const close = new RegExp('</' + name + '\\s*>', 'ig');
+    const close = new RegExp('</' + name + '(?=[\\s/>])', 'ig');
     close.lastIndex = i;
     const end = close.exec(source)?.index ?? source.length;
     if (name === 'textarea' || name === 'title') {
-      i = close.lastIndex || source.length;
+      i = end;
       continue;
     }
     const scan = name === 'script' ? scanJsComments : scanCssComments;
     for (const comment of scan(source.slice(i, end))) {
       comments.push({ start: i + comment.start, end: i + comment.end });
     }
-    i = close.lastIndex || source.length;
+    i = end;
   }
   return comments;
 }
@@ -370,7 +295,7 @@ export function* sourceFiles(root, dir = '') {
 export function scanComments(file, source) {
   const scan = scanner(file);
   if (!scan) throw new Error('Unsupported source: ' + file);
-  return scan(source).map(({ start, end }) => ({
+  return scan(source, file).map(({ start, end }) => ({
     text: source.slice(start, end),
     line: source.slice(0, start).split(lineBreak).length,
   }));

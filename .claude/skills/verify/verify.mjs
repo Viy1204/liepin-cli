@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 const [mode, modules = 'node_modules'] = process.argv.slice(2);
 assert.ok(['doctor', 'run'].includes(mode), 'Expected doctor or run [local node_modules]');
-assert.ok(Number(process.versions.node.split('.')[0]) >= 22 && !process.env.NODE_OPTIONS);
+assert.ok(Number(process.versions.node.split('.')[0]) >= 20 && !process.env.NODE_OPTIONS);
 const read = path => readFileSync(path, 'utf8');
 const json = path => JSON.parse(read(path));
 function localDir(raw) {
@@ -77,7 +77,7 @@ function checkPackage(pkg) {
   assert.equal(pkg.bin.liepin, 'dist/cli/index.js');
   assert.equal(pkg.main, pkg.bin.liepin);
   assert.equal(pkg.scripts.build, 'tsc');
-  assert.equal(pkg.scripts.test, 'node scripts/check-comments.mjs && node --test scripts/check-comments.test.mjs dist/**/*.test.js');
+  assert.equal(pkg.scripts.test, 'node scripts/check-comments.mjs && node scripts/run-tests.mjs');
   assert.equal(pkg.scripts.prepublishOnly, 'npm run build');
   for (const key of Object.keys(pkg.scripts)) {
     assert.doesNotMatch(key, /^(?:(?:pre|post)(?:build|test)|(?:pre|post)?(?:install|prepare|pack|publish)|dependencies)$/i);
@@ -96,7 +96,7 @@ const skillFiles = readdirSync(skillDir, { withFileTypes: true }).filter(entry =
 const docs = ['README.md', 'AGENTS.md', '.claude/skills/verify/SKILL.md'];
 for (const file of docs) checked('.', file);
 const inputs = projectFiles('.');
-const hygiene = ['scripts/check-comments.mjs', 'scripts/check-comments.test.mjs'];
+const hygiene = ['scripts/check-comments.mjs', 'scripts/check-comments.test.mjs', 'scripts/run-tests.mjs'];
 for (const file of hygiene) checked('.', file);
 const support = [];
 function collectSupport(dir) {

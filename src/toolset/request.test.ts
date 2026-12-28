@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { requestPhone, requestResume, requestPhoneCommand, requestResumeCommand } from './request.js';
@@ -31,6 +32,8 @@ function fakePage(opts: {
   baselineResponse?: any;
   verificationResponse?: any;
   verificationError?: Error;
+  deniedStorage?: 'baseline' | 'after';
+  identityError?: Error;
   oppositeImId?: string;
   selfImId?: string;
 } = {}) {
@@ -84,6 +87,18 @@ function fakePage(opts: {
         }
         if (url.includes(CHAT_LIST)) return { ok: true, status: 200, text: chatListResponse() };
         return { ok: true, status: 200, text: JSON.stringify({ flag: 1, data: {} }) };
+      }
+      if (args.length === 0 && clickedAction && opts.identityError) throw opts.identityError;
+      if (args.length === 0 && opts.deniedStorage) {
+        return runInNewContext('(' + _fn + ')()', {
+          document: { cookie: clickedAction || opts.deniedStorage === 'baseline' ? '' : 'imId_2=me-im' },
+          localStorage: {
+            get length() {
+              calls.push('storage-denied');
+              throw new DOMException('storage denied', 'SecurityError');
+            },
+          },
+        });
       }
       if (args.length === 0) return opts.selfImId ?? 'me-im';
       const disabled = clickedAction ? opts.disabledAfter === true : opts.disabledBefore === true;
@@ -160,6 +175,33 @@ test('会话不存在（按钮没渲染）时报错指向 greet，不静默成�
 });
 
 for (const [kind, request] of [['phone', requestPhone], ['resume', requestResume]] as const) {
+  test(`request-${kind}: storage denial before the click aborts without sending`, async () => {
+    const { page, calls } = fakePage({ deniedStorage: 'baseline' });
+    await assert.rejects(request(page, { resumeId: 'r-1' }), { name: 'SecurityError', message: 'storage denied' });
+    assert.ok(!calls.some(c => c.startsWith('click:')));
+  });
+
+  test(`request-${kind}: storage denial after the click returns unconfirmed without resending`, async t => {
+    t.mock.method(globalThis, 'setTimeout', (fn: () => void) => queueMicrotask(fn));
+    const { page, calls } = fakePage({ deniedStorage: 'after', newMessage: true });
+    const result = await request(page, { resumeId: 'r-1' });
+    assert.equal(result.success, true);
+    assert.equal(result.confirmed, false);
+    assert.match(result.message, /人工核对.*不要自动重发/);
+    assert.equal(calls.filter(c => c.startsWith('click:.im-ui-action-button')).length, 1);
+    assert.equal(calls.filter(c => c === 'storage-denied').length, 1);
+  });
+
+  for (const ErrorType of [AuthExpiredError, RiskControlError, PageUnavailableError]) {
+    test(`request-${kind}: identity read propagates ${ErrorType.name} after a single click`, async t => {
+      t.mock.method(globalThis, 'setTimeout', (fn: () => void) => queueMicrotask(fn));
+      const identityError = new ErrorType('fixture');
+      const { page, calls } = fakePage({ identityError });
+      await assert.rejects(request(page, { resumeId: 'r-1' }), err => err === identityError);
+      assert.equal(calls.filter(c => c.startsWith('click:.im-ui-action-button')).length, 1);
+    });
+  }
+
   test(`request-${kind}: 按前端bizKey尾位解码目标请求，不限制未经实测的完整值`, async () => {
     for (const bizType of ['4', '6', '7']) {
       const { page } = fakePage({ before: [], after: [requestMessage('new', kind, 'me-im', bizType)] });
