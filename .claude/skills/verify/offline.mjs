@@ -63,10 +63,10 @@ ChildProcess.prototype.spawn = function (options) {
 };
 
 if (scenario) {
-  const { CdpBrowser } = await import('./dist/browser/cdp_browser.js');
+  const { CdpBrowser } = await import('../../../dist/browser/cdp_browser.js');
   const trace = event => appendFileSync('trace', event + '\n');
   if (scenario === 'message') {
-    const { greetCommand } = await import('./dist/toolset/greet.js');
+    const { greetCommand } = await import('../../../dist/toolset/greet.js');
     const greet = greetCommand.func;
     greetCommand.func = (page, options) => {
       assert.equal(options.message, '--fixture');

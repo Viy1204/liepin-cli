@@ -77,7 +77,7 @@ function checkPackage(pkg) {
   assert.equal(pkg.bin.liepin, 'dist/cli/index.js');
   assert.equal(pkg.main, pkg.bin.liepin);
   assert.equal(pkg.scripts.build, 'tsc');
-  assert.equal(pkg.scripts.test, 'node --test dist/**/*.test.js');
+  assert.equal(pkg.scripts.test, 'node scripts/check-comments.mjs && node --test scripts/check-comments.test.mjs dist/**/*.test.js');
   assert.equal(pkg.scripts.prepublishOnly, 'npm run build');
   for (const key of Object.keys(pkg.scripts)) {
     assert.doesNotMatch(key, /^(?:(?:pre|post)(?:build|test)|(?:pre|post)?(?:install|prepare|pack|publish)|dependencies)$/i);
@@ -96,6 +96,25 @@ const skillFiles = readdirSync(skillDir, { withFileTypes: true }).filter(entry =
 const docs = ['README.md', 'AGENTS.md', '.claude/skills/verify/SKILL.md'];
 for (const file of docs) checked('.', file);
 const inputs = projectFiles('.');
+const hygiene = ['scripts/check-comments.mjs', 'scripts/check-comments.test.mjs'];
+for (const file of hygiene) checked('.', file);
+const support = [];
+function collectSupport(dir) {
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', '.git'].includes(item.name) || (dir === '.' && item.name === 'dist')) continue;
+    assert.doesNotMatch(item.name, /^OneDrive/i, 'OneDrive forbidden');
+    const file = join(dir, item.name);
+    assert.ok(!item.isSymbolicLink(), 'unsafe link: ' + file);
+    if (item.isDirectory()) {
+      checked('.', file);
+      collectSupport(file);
+    } else if (/\.(?:[cm]?[jt]s|[jt]sx|css|html?|sh|bash|ya?ml)$/i.test(file)) {
+      checked('.', file);
+      support.push(file);
+    }
+  }
+}
+collectSupport('.');
 const pkg = json('package.json');
 checkPackage(pkg);
 const lock = json('package-lock.json').packages;
@@ -122,7 +141,7 @@ const env = {
   TEMP: temp, TMP: temp, TMPDIR: temp, VERIFY_ROOT: root,
   LIEPIN_CONFIG_DIR: join(home, 'config'), LIEPIN_USER_DATA_DIR: join(home, 'profile'),
   LIEPIN_SCREENSHOT_DIR: join(home, 'screens'), LIEPIN_SKILL_TARGET_DIR: join(home, 'skills'),
-  CHROME_PATH: join(root, 'no-browser'), NODE_OPTIONS: '--import=' + pathToFileURL(join(root, 'offline.mjs')),
+  CHROME_PATH: join(root, 'no-browser'), NODE_OPTIONS: '--import=' + pathToFileURL(join(root, preload)),
 };
 function log(row) {
   appendFileSync(proof, JSON.stringify(row) + '\n');
@@ -315,9 +334,12 @@ let failure;
 try {
   log(doctor);
   for (const path of [home, temp]) mkdirSync(path, { recursive: true });
-  copyInputs('.', root, ['package.json', ...docs, ...skillFiles, ...inputs]);
-  copyFileSync(checked('.', preload), join(root, 'offline.mjs'));
+  copyInputs('.', root, new Set(['package.json', ...docs, ...skillFiles, ...inputs, ...support]));
   symlinkSync(deps, link, 'junction');
+  const ratchet = run([hygiene[0]]);
+  assert.match(ratchet.stdout.trim(), /^PASS: comment ratchet \(\d+ comments, \d+ lines, \d+ files\)$/);
+  log({ ratchet: ratchet.stdout.trim() });
+  run(['--test', '--test-reporter=tap', hygiene[1]]);
   run([tsc, '-p', 'tsconfig.json']);
   checkIsolation();
   const tests = readdirSync(join(root, 'dist'), { recursive: true })
@@ -326,7 +348,9 @@ try {
   run(['--test', '--test-reporter=tap', ...core]);
   const full = run(['--test', '--test-reporter=tap', ...tests]);
   assert.match(full.stdout, /^ok \d+ - docs: CLI and safety contracts\s*$/m);
-  log({ docs: true });
+  const properties = full.stdout.match(/^ok \d+ - seed [a-f0-9]+:/gm);
+  assert.ok(properties?.length >= 7, 'missing historical property tests');
+  log({ docs: true, properties: properties.length });
   drive();
   log({ passed: true });
 } catch (error) {

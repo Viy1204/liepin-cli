@@ -1,23 +1,8 @@
-/**
- * 打开猎聘招聘者端浏览器（有头模式）
- * 用户可以手动操作，关闭浏览器窗口即退出
- */
-
 import puppeteer from 'puppeteer-core';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync } from 'fs';
 import { homedir } from 'os';
-import { join, resolve } from 'path';
+import { join } from 'path';
 
-// 加载配置
-const configPath = join(homedir(), '.liepin-cli', 'config.json');
-let fileConfig = {};
-if (existsSync(configPath)) {
-  try {
-    fileConfig = JSON.parse(readFileSync(configPath, 'utf-8'));
-  } catch {}
-}
-
-// 检测 Chrome/Edge 路径
 function detectBrowserPath() {
   const candidates = [
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -57,7 +42,6 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.setViewport({ width: 1280, height: 800 });
 
-// 导航到职位管理页面
 console.log('正在打开猎聘招聘者端职位管理页面...');
 await page.goto('https://lpt.liepin.com/job/manager', { waitUntil: 'networkidle2' });
 
@@ -69,7 +53,6 @@ console.log('  关闭浏览器窗口即退出程序');
 console.log('═══════════════════════════════════════════════════════════');
 console.log('');
 
-// 等待浏览器关闭
 await new Promise((resolve) => {
   browser.on('disconnected', resolve);
 });

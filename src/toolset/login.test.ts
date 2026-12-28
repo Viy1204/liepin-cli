@@ -7,13 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/**
- * 这两个环境变量必须在 import 被测模块**之前**设好，所以下面用动态 import：
- *
- * - `LIEPIN_CONFIG_DIR`：登录频率记录写到临时目录，别碰用户真实的 ~/.liepin-cli
- * - `LIEPIN_BROWSER_REMOTE_DEBUGGING_PORT`：保留独立测试端口；fetch 同时被 mock，
- *   测试不会访问任何调试端口或真实浏览器。
- */
+// 配置在导入时读取，必须先隔离登录历史和调试端口。
 const CONFIG_DIR = mkdtempSync(join(tmpdir(), 'liepin-cli-login-'));
 process.env.LIEPIN_CONFIG_DIR = CONFIG_DIR;
 process.env.LIEPIN_BROWSER_REMOTE_DEBUGGING_PORT = '53599';
@@ -32,13 +26,6 @@ const { PageUnavailableError, RiskControlError } = await import('../common/utils
 after(() => browserFetch.mock.restore());
 process.on('exit', () => rmSync(CONFIG_DIR, { recursive: true, force: true }));
 
-/**
- * 假 Page：只实现 login() 真正用到的 Page 契约。
- *
- * page.evaluate 有两个调用方，按实参个数区分：
- *   - 0 个实参  -> readLptImId 之类的 DOM 读取
- *   - 4 个实参  -> lptFetch（传 url / body / clientId / traceId）
- */
 function fakePage(opts: {
   url: string;
   apiText: string;
@@ -86,9 +73,7 @@ test('login: 登录态还有效时直接复用，不重启浏览器、不等扫�
 
   assert.equal(result.success, true);
   assert.equal(result.reused, true);
-  // 只探一次就返回，不进等待循环
   assert.equal(probes(), 1);
-  // 复用不算一次登录，不该占掉 24 小时配额
   assert.equal(readRecentLogins().length, 0);
 });
 
@@ -139,7 +124,6 @@ test('login: 被 302 到安全中心时，光看 URL 就报风控，不必等到
 
   assert.equal(result.success, false);
   assert.match(result.message, /安全验证/);
-  // URL 已经说明问题，不该再去打接口
   assert.equal(probes(), 0);
 });
 
@@ -324,9 +308,17 @@ test('登录历史只保留 24 小时内的记录，旧的自动过期', () => {
   assert.equal(recent.length, 1);
 });
 
-test('登录历史文件损坏时当作空历史，不让登录挂掉', () => {
+test('登录历史文件损坏时显式告警并按空历史处理', t => {
+  const warning = t.mock.method(console, 'error', () => {});
   freshHistory();
   writeFileSync(join(CONFIG_DIR, 'login-history.json'), 'not json at all');
 
   assert.deepEqual(readRecentLogins(), []);
+  assert.match(String(warning.mock.calls[0].arguments), /登录历史损坏/);
+});
+
+test('login refuses to continue when interactive history cannot be persisted', () => {
+  const blocked = join(CONFIG_DIR, 'not-a-directory');
+  writeFileSync(blocked, 'fixture');
+  assert.throws(() => recordLogin(Date.now(), blocked), /登录历史/);
 });

@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * 分析 capture-search.mjs 抓到的 JSON, 找到真实的搜索接口调用并对比 search.ts 现有实现.
- *
- * 用法:
- *   node scripts/analyze-capture.mjs ~/.liepin-cli/captures/search-capture-<ts>.json
- *
- * 输出:
- *   1. 全部去重 URL + 方法 + 状态码
- *   2. 搜索相关 URL 的完整 request body / response body
- *   3. buildSearchBody() 在不同参数下的输出, 方便和真实 payload 对比
- */
 
 import { readFileSync } from 'node:fs';
 import { argv, exit } from 'node:process';
@@ -36,7 +25,6 @@ console.log(`  抓取时间:    ${data.capturedAt || '?'}`);
 console.log(`  总请求数:    ${data.totalRequests ?? all.length}`);
 console.log(`  搜索相关:    ${data.searchRelated ?? '?'}`);
 
-// 1. 按 URL 模板分组 (去掉 query string 和数字 ID)
 const groups = new Map();
 for (const c of all) {
   const tpl = c.url
@@ -60,7 +48,6 @@ for (const [tpl, g] of sortedGroups.slice(0, 30)) {
   console.log(`${flag} [${String(g.count).padStart(3)}] ${[...g.methods].join(',').padEnd(6)} ${[...g.statuses].join(',')}  ${tpl}`);
 }
 
-// 2. 搜索相关的完整内容
 const searchRelated = all.filter(c => /search|jobcard|pc-search/i.test(c.url) || (c.postData && /search|job/i.test(c.postData)));
 console.log(`\n=== 搜索相关请求 (${searchRelated.length} 个) ===\n`);
 
@@ -77,7 +64,6 @@ searchRelated.forEach((c, i) => {
   }
 });
 
-// 3. buildSearchBody 输出, 方便对比
 console.log(`\n\n=== buildSearchBody() 当前实现 ===`);
 const samples = [
   { name: 'init / 第 1 页 / 默认', params: { city: '410', key: '前端工程师', currentPage: 0 } },

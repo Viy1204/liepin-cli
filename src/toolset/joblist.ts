@@ -1,12 +1,3 @@
-/**
- * 猎聘职位列表命令 - 走 LPT 招聘者端
- *
- * 关键变更 (修复 404):
- *   - 旧: navigateTo(www.liepin.com/job/manage) + liepinFetch(api-c.liepin.com/...pc-job-list)
- *   - 新: navigateToLpt(lpt.liepin.com/job/manager) + lptFetch(api-lpt.liepin.com/...jobmanage.list)
- *   旧 URL 早已 404。LPT 上对应的入口是 /job/manager，BFF 端点是 jobmanage.list。
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import { LIEPIN_LPT_API, lptFetch, navigateToLpt } from '../common/lpt-utils.js';
 
@@ -16,7 +7,6 @@ export interface JoblistOptions {
   limit?: number;
 }
 
-/** 状态码 -> 中文名。LPT 返回的 ejobStatusCode 常见值 */
 const JOB_STATUS_MAP: Record<string, string> = {
   '10': '审核中',
   '11': '招聘中',
@@ -28,11 +18,8 @@ const JOB_STATUS_MAP: Record<string, string> = {
 export async function joblist(page: RecruitPage, options: JoblistOptions): Promise<any[]> {
   const { status = '', page: pageNum = 1, limit = 20 } = options;
 
-  // 导航到 LPT 职位管理页面
   await navigateToLpt(page, '/job/manager', 2);
 
-  // LPT BFF: /api/com.liepin.recruitbff.lpt.jobmanage.list
-  // 真实 body 是 url-encoded form，requestVo 字段是 JSON 字符串
   const requestVo: Record<string, any> = {
     keywordKind: '0',
     keyword: '',
@@ -68,7 +55,7 @@ export async function joblist(page: RecruitPage, options: JoblistOptions): Promi
       : '';
     return {
       title: item.ejobTitle || '',
-      company: '',  // LPT 端没有返回公司字段（招聘者本人就是公司）
+      company: '',
       salary: item.ejobSalaryStr || '',
       city: item.ejobDqName || '',
       experience: item.detailWorkyears || item.workYearName || '',
@@ -83,11 +70,10 @@ export async function joblist(page: RecruitPage, options: JoblistOptions): Promi
     };
   });
 
-  // status 过滤在客户端做：LPT 列表接口不接受状态入参，按状态中文名筛选返回结果
+  // 职位接口不接受状态筛选，只能在当前页过滤。
   return status ? mapped.filter(job => job.status === status) : mapped;
 }
 
-/** 职位列表命令定义 */
 export const joblistCommand = {
   name: 'joblist',
   description: '查看职位列表',

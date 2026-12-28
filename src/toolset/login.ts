@@ -1,17 +1,5 @@
-/**
- * 猎聘登录命令 - 招聘者端
- *
- * 登录成功的判定走「打一个需要鉴权的 BFF 接口」，不看 DOM 特征。
- * 原因见 probeSession 注释：猎聘风控拦截页的 title 同样含"招聘"，
- * 靠 title / class 选择器会把拦截页判成登录成功。
- *
- * **默认复用已有登录态**：先探一次，还有效就直接返回，不碰浏览器（issue #21）。
- * 只有确实需要人工扫码时才把无头实例换成有头——「重登」是高风险动作，
- * 短时间内反复重启 + 重新扫码正是猎聘判「行为异常」的输入。
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sleep } from '../common/utils.js';
 import {
@@ -33,38 +21,35 @@ export interface LoginOptions {
   force?: boolean;
 }
 
-/** 探测结果：登录可用 / 未登录 / 撞上风控需人工过验证 */
 type SessionState = 'ok' | 'anonymous' | 'risk';
 
-/** 与 joblist 同一个 BFF 端点，pageSize=1 只为验鉴权，不取数据 */
 const SESSION_PROBE_URL = `${LIEPIN_LPT_API}/api/com.liepin.recruitbff.lpt.jobmanage.list`;
 
-/** 24 小时内允许的「真·重新登录」次数，超过就要显式 --force（issue #21 问题二） */
 const LOGIN_RATE_LIMIT = 3;
 const RATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** 登录历史文件：只存交互式登录（真的重启浏览器 + 等人扫码）的时间戳 */
 function historyFile(dir: string = config.configDir): string {
   return join(dir, 'login-history.json');
 }
 
-/** 读最近 24 小时内的交互式登录时间戳（旧的直接丢弃） */
 export function readRecentLogins(now: number = Date.now(), dir?: string): number[] {
   const file = historyFile(dir);
-  if (!existsSync(file)) return [];
   try {
     const raw = JSON.parse(readFileSync(file, 'utf-8'));
-    const list: unknown[] = Array.isArray(raw?.interactive) ? raw.interactive : [];
+    if (!Array.isArray(raw?.interactive)) throw new SyntaxError('invalid login history');
+    const list: unknown[] = raw.interactive;
     return list
       .map((t) => Number(t))
       .filter((t) => Number.isFinite(t) && now - t < RATE_WINDOW_MS)
       .sort((a, b) => a - b);
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if (!(error instanceof SyntaxError)) throw new Error('无法读取登录历史，请检查文件权限。');
+    console.error('登录历史损坏，按空历史处理，无法核实过去 24 小时登录次数。');
     return [];
   }
 }
 
-/** 记一次交互式登录。写不进去只是丢了频率保护的记账，不该让登录本身失败 */
 export function recordLogin(now: number = Date.now(), dir?: string): void {
   try {
     const target = dir ?? config.configDir;
@@ -72,28 +57,19 @@ export function recordLogin(now: number = Date.now(), dir?: string): void {
     const list = [...readRecentLogins(now, dir), now];
     writeFileSync(historyFile(dir), JSON.stringify({ interactive: list }));
   } catch {
-    /* 记账失败不影响登录 */
+    throw new Error('无法保存登录历史，已停止交互登录，请检查配置目录权限。');
   }
 }
 
-/** 距离最早那次记录满 24 小时还有多久，用于告诉用户"多久之后可以再来一次" */
 function hoursUntilQuotaFrees(logins: number[], now: number): number {
   const oldest = logins[0];
   if (oldest === undefined) return 0;
   return Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - now) / (60 * 60 * 1000)));
 }
 
-/**
- * 权威登录态探测。
- *
- * 不用 DOM 特征判断：猎聘「行为异常」风控拦截页的 document.title 同样是
- * "专业招聘平台-猎聘"，用 title.includes('招聘') 会把拦截页当成登录成功，
- * 于是 login 打印 ✅ 而下一条命令立刻 "LPT 请求失败: Failed to fetch"。
- * 直接打下游命令真正依赖的鉴权接口，成功即成功，不存在误判。
- */
+// 安全拦截页的标题也含“招聘”，需用鉴权接口判断会话。
 async function probeSession(page: RecruitPage): Promise<SessionState> {
   page.assertAvailable();
-  // 已经被 302 到安全中心：接口全是跨域必失败，不必再打一次，省一次请求
   if (isRiskPageUrl(page.url())) return 'risk';
 
   const requestVo = {
@@ -121,7 +97,6 @@ async function probeSession(page: RecruitPage): Promise<SessionState> {
   }
 }
 
-/** 是否还停在登录页：只看 URL。 */
 function onLoginPage(page: RecruitPage): boolean {
   return /\/login|\/signin|\/passport/.test(page.url());
 }
@@ -135,9 +110,6 @@ export async function login(page: RecruitPage, options: LoginOptions): Promise<a
   await sleep(2000);
   page.assertAvailable();
 
-  // 先看现有登录态还在不在：在就什么都不用动。会话 cookie 是 is_persistent=0，
-  // 关掉浏览器就等于退出登录，所以"能不重启就不重启"直接决定了要不要再扫一次码。
-  // 已经被弹回登录页就不必打接口了，肯定是未登录，省一次请求。
   const initial = onLoginPage(page) ? 'anonymous' : await probeSession(page);
   if (initial === 'ok' && !force) {
     console.log('');
@@ -151,7 +123,6 @@ export async function login(page: RecruitPage, options: LoginOptions): Promise<a
     };
   }
 
-  // 到这里说明真的要人工介入了。先过频率闸：短时间内反复重登本身就是风控信号。
   const now = Date.now();
   const recent = readRecentLogins(now);
   if (recent.length >= LOGIN_RATE_LIMIT && !force) {
@@ -171,7 +142,6 @@ export async function login(page: RecruitPage, options: LoginOptions): Promise<a
     console.log(`ℹ️  过去 24 小时内这是第 ${recent.length + 1} 次登录（上限 ${LOGIN_RATE_LIMIT} 次）。`);
   }
 
-  // 扫码必须看得见：端口上那只若是无头，关掉再以有头拉起（登录态本来就已经失效了，不存在丢失）
   let activePage = page;
   let restarted: CdpBrowser | null = null;
   try {
@@ -191,11 +161,10 @@ export async function login(page: RecruitPage, options: LoginOptions): Promise<a
     recordLogin(now);
     return await waitForLogin(activePage, timeout);
   } finally {
-    restarted?.disconnect();
+    await restarted?.disconnect();
   }
 }
 
-/** 等人在窗口里完成扫码 / 安全验证，期间周期性探测鉴权接口 */
 async function waitForLogin(page: RecruitPage, timeout: number): Promise<any> {
   console.log('');
   console.log('═══════════════════════════════════════════════════════════');
@@ -207,7 +176,6 @@ async function waitForLogin(page: RecruitPage, timeout: number): Promise<any> {
 
   const startTime = Date.now();
   const timeoutMs = timeout * 1000;
-  // 探测接口有成本，扫码期间别每 2s 打一次，避免把请求频率本身喂成风控信号
   const PROBE_INTERVAL_MS = 5000;
   let lastProbe = 0;
   let riskNoticeShown = false;
@@ -218,19 +186,15 @@ async function waitForLogin(page: RecruitPage, timeout: number): Promise<any> {
     const elapsed = Math.floor((Date.now() - startTime) / 1000);
     process.stdout.write(`\r  等待登录中... ${elapsed}s / ${timeout}s`);
 
-    // 页面被安全脚本清空成 about:blank 等不出任何结果——立即失败（退出码 3），
-    // 别让用户对着空白页干等到超时（issue #17）。
-    // 注意这里不能用 assertLptPageAlive：安全验证页正是要人停在上面过滑块的地方。
+    // 人工登录允许停在验证页，空白页仍须立即停止。
     assertPageNotBlanked(page, '等待登录');
 
-    // 被 302 到安全中心：不必打接口也知道是风控，直接提示人去点验证（issue #21 问题四）
     if (isRiskPageUrl(page.url()) && !riskNoticeShown) {
       riskNoticeShown = true;
       lastState = 'risk';
       showRiskNotice();
     }
 
-    // 还停在登录页就没必要打接口，省一次请求
     if (!onLoginPage(page) && Date.now() - lastProbe >= PROBE_INTERVAL_MS) {
       lastProbe = Date.now();
       lastState = await probeSession(page);
@@ -282,7 +246,6 @@ function showRiskNotice(): void {
   console.log('');
 }
 
-/** 登录命令定义 */
 export const loginCommand = {
   name: 'login',
   description: '登录猎聘招聘者端（登录态仍有效时直接复用，不重启浏览器）',

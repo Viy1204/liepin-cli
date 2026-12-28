@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { assertLptPageAlive, getResumeInfo, lptFetch, RiskControlError, safeGoto } from './lpt-utils.js';
+import { readLptImId, assertLptPageAlive, getResumeInfo, lptFetch, RiskControlError, safeGoto } from './lpt-utils.js';
 
 const fakePage = (url: string) => ({ url: () => url }) as any;
 
@@ -235,4 +235,17 @@ test('lptFetch: 从页面 script[src] 提取 x-fscp-fe-version，缺省时回落
     (globalThis as any).window = prevWindow;
     globalThis.fetch = prevFetch;
   }
+});
+
+test('readLptImId rejects storage errors and ignores cookie name suffix matches', async () => {
+  const page = fakePage('https://lpt.liepin.com/recommend');
+  const fixture = (cookie: string) => {
+    page.evaluate = async (fn: Function) => runInNewContext('(' + fn + ')()', {
+      document: { cookie },
+      localStorage: { get length() { throw new Error('storage denied'); } },
+    });
+    return readLptImId(page);
+  };
+  await assert.rejects(fixture('other=1'), /storage denied/);
+  assert.equal(await fixture('notimId_2=wrong; imId_2=right=='), 'right==');
 });

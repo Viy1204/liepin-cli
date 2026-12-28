@@ -50,7 +50,7 @@
     "dev": "npm run build && node dist/cli/index.js",
     "capture:search": "node scripts/capture-search.mjs",
     "analyze:capture": "node scripts/analyze-capture.mjs",
-    "test": "node --test dist/**/*.test.js",
+    "test": "node scripts/check-comments.mjs && node --test scripts/check-comments.test.mjs dist/**/*.test.js",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

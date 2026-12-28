@@ -19,6 +19,8 @@ function makeRiskFixture(options: {
   failure?: 'Error' | 'AuthExpiredError' | 'RiskControlError' | 'PageUnavailableError';
   persistenceFailure?: boolean;
   competingStop?: boolean;
+  competingBusy?: boolean;
+  damagedBusy?: boolean;
 } = {}) {
   const target = mkdtempSync(join(tmpdir(), 'liepin-cli-risk-'));
   const configDir = join(target, 'config');
@@ -36,6 +38,12 @@ CdpBrowser.prototype.launch = async function () {
   if (${options.persistenceFailure === true}) {
     rmSync(${JSON.stringify(configDir)}, { recursive: true, force: true });
     writeFileSync(${JSON.stringify(configDir)}, 'fixture blocks persistence');
+  }
+  if (${options.damagedBusy === true}) {
+    writeFileSync(${JSON.stringify(join(target, '.recruit-browser', 'liepin.busy.json'))}, 'private-damaged');
+  }
+  if (${options.competingBusy === true}) {
+    writeFileSync(${JSON.stringify(join(target, '.recruit-browser', 'liepin.busy.json'))}, '{"pid":-1}');
   }
   if (${options.competingStop === true}) {
     writeFileSync(${JSON.stringify(join(configDir, 'risk-stop.json'))},
@@ -304,5 +312,68 @@ test('issue27 无法读取记录仍停止', async () => {
     const { stdout } = await fixture.run('risk', '--json');
     assert.equal(JSON.parse(stdout).blocked, true);
     assert.deepEqual(fixture.calls(), []);
+  } finally { fixture.cleanup(); }
+});
+
+test('busy write failure is visible without masking the primary risk signal', async () => {
+  const fixture = makeRiskFixture();
+  try {
+    writeFileSync(dirname(fixture.busyPath), 'blocked');
+    await assert.rejects(fixture.run('recommend'), (error: any) => {
+      assert.equal(error.code, 3);
+      assert.match(error.stderr, /写入浏览器占用提示失败/);
+      assert.doesNotMatch(error.stderr, /清理浏览器占用提示失败/);
+      return true;
+    });
+  } finally { fixture.cleanup(); }
+});
+
+test('cleanup preserves a later command’s busy file', async () => {
+  const fixture = makeRiskFixture({ competingBusy: true });
+  try {
+    await assert.rejects(fixture.run('recommend'), { code: 3 });
+    assert.equal(readFileSync(fixture.busyPath, 'utf8'), '{"pid":-1}');
+  } finally { fixture.cleanup(); }
+});
+
+test('invalid config cannot silently redirect to a default profile', async () => {
+  const fixture = makeRiskFixture();
+  try {
+    writeFileSync(join(dirname(fixture.stopPath), 'config.json'), 'private-invalid-config');
+    await assert.rejects(fixture.run('risk', '--json'), (error: any) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /config.json/);
+      assert.doesNotMatch(error.stderr, /private-invalid-config/);
+      return true;
+    });
+    assert.deepEqual(fixture.calls(), []);
+  } finally { fixture.cleanup(); }
+});
+
+test('capture inspection omits URL parameters, short strings and raw fallback data', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'liepin-capture-'));
+  try {
+    const file = join(root, 'fixture.json');
+    const all = ['private-raw', '{"field":"private-short"}'].map(responseBody => ({
+      url: 'https://fixture.invalid/?x=private-query', postData: 'private-body', responseBody,
+    }));
+    writeFileSync(file, JSON.stringify({ all }));
+    const { stdout } = await exec(process.execPath, [join(__dirname, '../../scripts/inspect-capture.mjs'), 'fixture', file]);
+    assert.match(stdout, /field/);
+    assert.match(stdout, /非 JSON/);
+    assert.doesNotMatch(stdout, /private-/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('busy cleanup reports malformed records without hiding a risk stop', async () => {
+  const fixture = makeRiskFixture({ damagedBusy: true });
+  try {
+    await assert.rejects(fixture.run('recommend'), (error: any) => {
+      assert.equal(error.code, 3);
+      assert.match(error.stderr, /清理浏览器占用提示失败/);
+      assert.doesNotMatch(error.stderr, /private-damaged/);
+      return true;
+    });
+    assert.equal(readFileSync(fixture.busyPath, 'utf8'), 'private-damaged');
   } finally { fixture.cleanup(); }
 });

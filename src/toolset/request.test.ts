@@ -19,10 +19,6 @@ function requestMessage(msgId: string, kind: 'phone' | 'resume' | 'wechat' = 'ph
   };
 }
 
-/**
- * 假 Page：按 lptFetch 的 url 实参分发响应，DOM 操作记在 calls 里。
- * lptFetch 的 evaluate 带 4 个实参，DOM 那些 evaluate 带 0~1 个，以此区分。
- */
 function fakePage(opts: {
   actionMissing?: boolean;
   actionWaitError?: Error;
@@ -89,16 +85,12 @@ function fakePage(opts: {
         if (url.includes(CHAT_LIST)) return { ok: true, status: 200, text: chatListResponse() };
         return { ok: true, status: 200, text: JSON.stringify({ flag: 1, data: {} }) };
       }
-      // readLptImId（无实参）
       if (args.length === 0) return opts.selfImId ?? 'me-im';
-      // readActionState（选择器实参）
       const disabled = clickedAction ? opts.disabledAfter === true : opts.disabledBefore === true;
       return { text: '索要手机', disabled };
     },
   };
 
-  // confirmDialogIfPresent 也是 0 实参的 evaluate，需要跟 readLptImId 区分：
-  // 用调用顺序区分太脆弱，直接按返回值类型在被测代码里各取所需，这里统一给对象/字符串。
   const originalEvaluate = page.evaluate;
   page.evaluate = async (fn: any, ...args: any[]) => {
     const src = String(fn);

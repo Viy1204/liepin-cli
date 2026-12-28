@@ -1,7 +1,3 @@
-/**
- * 猎聘聊天列表命令 - 招聘者端
- */
-
 import type { RecruitPage } from '../browser/recruit-page.js';
 import { LIEPIN_LPT_API, navigateToLpt, lptFetch, readLptImId } from '../common/lpt-utils.js';
 
@@ -12,17 +8,14 @@ export interface ChatlistOptions {
 export async function chatlist(page: RecruitPage, options: ChatlistOptions): Promise<any[]> {
   const { limit = 30 } = options;
 
-  // 落到 LPT 同源页面拿 cookie/imId（IM 数据走 api-lpt 接口，不依赖页面 DOM）；
-  // 旧 /im 路由已被猎聘改版删除会 404，改用有效路由 /recommend
+  // 旧 /im 路由已下线，IM 接口只需要有效的 LPT 同源页面。
   await navigateToLpt(page, '/recommend', 3);
 
-  // 读取 imId
   const imId = await readLptImId(page);
   if (!imId) {
     throw new Error('无法读取 imId，请确保已登录招聘者端');
   }
 
-  // 获取聊天列表
   const body = `imUserType=2&imId=${encodeURIComponent(imId)}&imApp=1&pageSize=${limit}&curPage=0`;
   const data = await lptFetch(page, `${LIEPIN_LPT_API}/api/com.liepin.im.b.contact.get-contact-list`, { 
     body, 
@@ -39,15 +32,16 @@ export async function chatlist(page: RecruitPage, options: ChatlistOptions): Pro
   }
 
   return contacts.slice(0, limit).map((c: any) => {
-    // 解析最后消息
     let latestMsg = '';
     try {
       const payload = JSON.parse(c.lastPayload || '{}');
-      const body = payload.bodies?.[0];
+      const body = payload?.bodies?.[0];
       if (body?.type === 'txt') latestMsg = body.msg || '';
-    } catch (_) {}
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      console.error('最近消息格式异常，无法显示预览。');
+    }
 
-    // 格式化时间
     const ts = c.latestMsgTime ? new Date(c.latestMsgTime) : null;
     const timeStr = ts ? `${ts.getFullYear()}-${String(ts.getMonth() + 1).padStart(2, '0')}-${String(ts.getDate()).padStart(2, '0')} ${String(ts.getHours()).padStart(2, '0')}:${String(ts.getMinutes()).padStart(2, '0')}` : '';
 
@@ -63,14 +57,12 @@ export async function chatlist(page: RecruitPage, options: ChatlistOptions): Pro
       latest_msg_time: timeStr,
       unread_count: String(c.unReadCnt || 0),
       direction: String(c.direction ?? ''),
-      // chatmsg 需要的"对方 imId"，而非自己的 imId
       im_id: String(c.oppositeImId || ''),
       user_id: String(c.oppositeUserId || ''),
     };
   });
 }
 
-/** 聊天列表命令定义 */
 export const chatlistCommand = {
   name: 'chatlist',
   description: '查看聊天列表（招聘端）',

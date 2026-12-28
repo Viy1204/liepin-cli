@@ -102,7 +102,6 @@ test('损坏或缺少元信息时显式返回 unknown，不影响其余消息', 
 });
 
 test('chatmsg: 同文的交换请求与普通聊天按协议区分，保留旧字段和时间顺序', async () => {
-  // 交换请求结构取自脱敏后的联系人 lastPayload；普通聊天按前端默认发送协议合成。
   const list = [
     {
       msgId: 'newer',

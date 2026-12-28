@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import puppeteer, { type Browser, type CDPSession } from 'puppeteer-core';
 import {
   CdpBrowser,
+  stopTimedOutBrowser,
   probeRemoteHeadless,
   REMOTE_DEBUGGING_PORT,
   resolveHeadlessFromEnv,
@@ -16,7 +17,6 @@ const HEADLESS_UA =
 const HEADFUL_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
 
-/** 跑一段代码，跑完把两个开关变量还原成原样。 */
 function withEnv(vars: Record<string, string>, fn: () => void): void {
   const names = ['LIEPIN_HEADLESS', 'RECRUIT_BROWSER_HIDDEN'];
   const saved: Record<string, string | undefined> = {};
@@ -46,7 +46,6 @@ test('共读变量是统一覆盖开关，不设时用本 CLI 自己的默认（
   for (const v of ['false', 'FALSE', '0', 'no', 'n']) {
     withEnv({ RECRUIT_BROWSER_HIDDEN: v }, () => assert.equal(resolveHeadlessFromEnv(), false));
   }
-  // 无意义值不当覆盖，回落到默认（有头）
   withEnv({ RECRUIT_BROWSER_HIDDEN: 'maybe' }, () => assert.equal(resolveHeadlessFromEnv(), false));
   withEnv({ RECRUIT_BROWSER_HIDDEN: '' }, () => assert.equal(resolveHeadlessFromEnv(), false));
 });
@@ -71,7 +70,6 @@ test('固定调试端口默认 53471，紧跟 boss-cli 的 53470', () => {
 });
 
 test('Windows 命令行拼接：含空格的参数必须整体加引号', () => {
-  // exe 路径带空格；--screen-info 带空格，不加引号会被拆成 4 个参数，Chrome 直接启动失败
   const line = toWindowsCommandLine('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', [
     '--headless=new',
     '--screen-info={0,0 1920x1080 workAreaBottom=40}',
@@ -91,7 +89,6 @@ test('Windows 命令行拼接：不含空白的参数保持原样，不平白加
 
 test('Windows 命令行拼接：参数里的引号与反斜杠按 CreateProcess 规则转义', () => {
   assert.equal(toWindowsCommandLine('a.exe', ['say "hi"']), 'a.exe "say \\"hi\\""');
-  // 结尾反斜杠要翻倍，否则会把收尾的引号转义掉
   assert.equal(toWindowsCommandLine('a.exe', ['C:\\dir with space\\']), 'a.exe "C:\\dir with space\\\\"');
 });
 
@@ -159,7 +156,7 @@ test('issue27 安全 target 与人工登录例外', async t => {
     assert.equal(await page.evaluate(() => 1), 1);
     assert.ok(methods.includes('createCDPSession'));
     assert.ok(methods.includes('Emulation.setDeviceMetricsOverride'));
-  } finally { manual.disconnect(); }
+  } finally { await manual.disconnect(); }
 });
 
 test('probeRemoteHeadless 按 /json/version 的 UA 判模式', async (t) => {
@@ -178,11 +175,9 @@ test('probeRemoteHeadless 按 /json/version 的 UA 判模式', async (t) => {
   serve({ 'User-Agent': HEADFUL_UA });
   assert.equal(await probeRemoteHeadless(1), false);
 
-  // 没有 UA 字段：判不出来，不能瞎猜
   serve({});
   assert.equal(await probeRemoteHeadless(1), null);
 
-  // 非 200：视为没有实例在跑
   serve({}, false);
   assert.equal(await probeRemoteHeadless(1), null);
 
@@ -190,4 +185,29 @@ test('probeRemoteHeadless 按 /json/version 的 UA 判模式', async (t) => {
     throw new Error('ECONNREFUSED');
   }) as unknown as typeof fetch;
   assert.equal(await probeRemoteHeadless(1), null);
+});
+
+test('a failed CDP disconnect is reported without masking the original risk', async t => {
+  const warning = t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ webSocketDebuggerUrl: 'ws://fixture.invalid' })));
+  const browser = Object.assign(new EventEmitter(), {
+    targets: () => [{ type: () => 'page', url: () => 'https://safe.liepin.com/captchaPage_PC' }],
+    disconnect: () => { throw new Error('private endpoint'); },
+  });
+  t.mock.method(puppeteer, 'connect', async () => browser as unknown as Browser);
+  const client = new CdpBrowser();
+  await assert.rejects(client.launch(), { name: 'RiskControlError' });
+  assert.equal(client.getBrowser(), null);
+  const messages = JSON.stringify(warning.mock.calls.map(call => call.arguments));
+  assert.match(messages, /CDP 断开失败/);
+  assert.doesNotMatch(messages, /private endpoint/);
+});
+
+test('timeout cleanup tolerates only a process that has already exited', t => {
+  let code = 'ESRCH';
+  const kill = t.mock.method(process, 'kill', () => { throw Object.assign(new Error('fixture'), { code }); });
+  stopTimedOutBrowser(1234);
+  code = 'EPERM';
+  assert.throws(() => stopTimedOutBrowser(1234), /启动超时，清理启动进程失败/);
+  assert.equal(kill.mock.callCount(), 2);
 });
