@@ -93,6 +93,8 @@ const skillFiles = readdirSync(skillDir, { withFileTypes: true }).filter(entry =
   checked('.', file);
   return file;
 });
+const docs = ['README.md', 'AGENTS.md', '.claude/skills/verify/SKILL.md'];
+for (const file of docs) checked('.', file);
 const inputs = projectFiles('.');
 const pkg = json('package.json');
 checkPackage(pkg);
@@ -313,7 +315,7 @@ let failure;
 try {
   log(doctor);
   for (const path of [home, temp]) mkdirSync(path, { recursive: true });
-  copyInputs('.', root, ['package.json', ...skillFiles, ...inputs]);
+  copyInputs('.', root, ['package.json', ...docs, ...skillFiles, ...inputs]);
   copyFileSync(checked('.', preload), join(root, 'offline.mjs'));
   symlinkSync(deps, link, 'junction');
   run([tsc, '-p', 'tsconfig.json']);
@@ -321,7 +323,10 @@ try {
   const tests = readdirSync(join(root, 'dist'), { recursive: true })
     .filter(file => /\.test\.[cm]?js$/.test(file)).map(file => 'dist/' + file.replaceAll('\\', '/'));
   const core = ['common/lpt-utils', 'toolset/recommend', 'toolset/greet', 'cli/cli'].map(name => 'dist/' + name + '.test.js');
-  for (const suite of [core, tests]) run(['--test', '--test-reporter=tap', ...suite]);
+  run(['--test', '--test-reporter=tap', ...core]);
+  const full = run(['--test', '--test-reporter=tap', ...tests]);
+  assert.match(full.stdout, /^ok \d+ - docs: CLI and safety contracts\s*$/m);
+  log({ docs: true });
   drive();
   log({ passed: true });
 } catch (error) {

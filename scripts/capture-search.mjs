@@ -127,11 +127,8 @@ const onSigint = async () => {
   });
   
   console.log(`\n完整数据写入: ${outFile}`);
-  console.log(`\n把文件内容贴给 Claude, 命令:`);
-  console.log(`  cat ${outFile} | pbcopy`);
-  console.log(`  # 或:`);
-  console.log(`  cat ${outFile}`);
-  
+  console.log('抓包可能包含凭证与个人资料，仅限本地核查，不要分享原始文件。');
+
   await browser.close();
   process.exit(0);
 };

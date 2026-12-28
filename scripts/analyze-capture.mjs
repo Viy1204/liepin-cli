@@ -78,19 +78,12 @@ searchRelated.forEach((c, i) => {
 });
 
 // 3. buildSearchBody 输出, 方便对比
-console.log(`\n\n=== buildSearchBody() 当前实现 (search.ts:42-75) ===`);
+console.log(`\n\n=== buildSearchBody() 当前实现 ===`);
 const samples = [
-  { name: 'init / 第 1 页 / 默认', params: { city: '410', key: '前端工程师', currentPage: 0, pageSize: 40, scene: 'init' } },
-  { name: 'search / 第 2 页', params: { city: '410', key: '前端工程师', currentPage: 1, pageSize: 40, workYearCode: '5_10', scene: 'search' } },
+  { name: 'init / 第 1 页 / 默认', params: { city: '410', key: '前端工程师', currentPage: 0 } },
+  { name: 'search / 第 2 页', params: { city: '410', key: '前端工程师', currentPage: 1, workYearCode: '5,10' } },
 ];
 for (const s of samples) {
   console.log(`\n--- ${s.name} ---`);
   console.log(JSON.stringify(buildSearchBody(s.params), null, 2));
 }
-
-console.log(`\n=== 验证关键字段 ===`);
-console.log(`  - 当前代码 client_id:    40108 (search.ts:120)`);
-console.log(`  - 备选 client_id:        40156 (lpt-utils.ts)`);
-console.log(`  - 当前代码 endpoint:     ${`${'(LIEPIN_API)'}/api/com.liepin.searchfront4c.pc-search-job`} (search.ts:182)`);
-console.log(`  - 备选 endpoint host:    LIEPIN_LPT_API`);
-console.log(`\n请对比上面抓到的真实 payload 跟 buildSearchBody 输出.`);
