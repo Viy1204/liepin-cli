@@ -1,6 +1,28 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { inspect, scanComments } from './check-comments.mjs';
+import { inspect, scanComments, sourceFiles } from './check-comments.mjs';
+
+test('scan src and tmp-tools while skipping support tmp directories', t => {
+  const root = mkdtempSync(join(tmpdir(), 'liepin-comments-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const included = [
+    'scripts/live.mjs',
+    'scripts/tmp-tools/live.mjs',
+    'src/nested/tmp/deep/live.mts',
+    'src/tmp/live.ts',
+    'tmp-tools/live.mjs',
+  ];
+  const skipped = ['tmp/deep/fixture.mjs', 'scripts/tmp/deep/fixture.mjs', 'scripts/src/tmp/deep/fixture.mjs'];
+  for (const path of [...included, ...skipped]) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '// synthetic comment\n');
+  }
+  assert.deepEqual([...sourceFiles(root)].sort(), included);
+});
 
 for (const [name, file, input, expected] of [
   ['URL and escaped quotes', 'a.js', String.raw`const s = "a\"//b"; fetch('https://fixture.invalid/*'); // tail`, ['// tail']],

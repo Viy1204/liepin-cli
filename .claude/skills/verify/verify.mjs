@@ -98,23 +98,23 @@ for (const file of docs) checked('.', file);
 const inputs = projectFiles('.');
 const hygiene = ['scripts/check-comments.mjs', 'scripts/check-comments.test.mjs', 'scripts/run-tests.mjs'];
 for (const file of hygiene) checked('.', file);
-const support = [];
-function collectSupport(dir) {
-  for (const item of readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git'].includes(item.name) || (dir === '.' && item.name === 'dist')) continue;
+function* collectSupport(base, dir = '') {
+  for (const item of readdirSync(join(base, dir), { withFileTypes: true })) {
+    if (['node_modules', '.git'].includes(item.name) || (!dir && item.name === 'dist')) continue;
     assert.doesNotMatch(item.name, /^OneDrive/i, 'OneDrive forbidden');
     const file = join(dir, item.name);
     assert.ok(!item.isSymbolicLink(), 'unsafe link: ' + file);
     if (item.isDirectory()) {
-      checked('.', file);
-      collectSupport(file);
+      if (item.name === 'tmp' && !file.startsWith('src' + sep)) continue;
+      checked(base, file);
+      yield* collectSupport(base, file);
     } else if (/\.(?:[cm]?[jt]s|[jt]sx|css|html?|sh|bash|ya?ml)$/i.test(file)) {
-      checked('.', file);
-      support.push(file);
+      checked(base, file);
+      yield file;
     }
   }
 }
-collectSupport('.');
+const support = [...collectSupport(repo)];
 const pkg = json('package.json');
 checkPackage(pkg);
 const lock = json('package-lock.json').packages;
@@ -207,6 +207,22 @@ function checkIsolation() {
   assert.equal(read(marker), 'blocked\n'.repeat(10));
   unlinkSync(marker);
   log({ rejectedDespiteCaughtErrors: { syncProcess: 3, dns: 2, udp: 1, strippedEnv: 4 } });
+  const supportFixture = mkdtempSync(join(temp, 'support-fixture-'));
+  const included = [
+    'scripts/live.mjs',
+    'scripts/tmp-tools/live.mjs',
+    'src/nested/tmp/deep/live.mts',
+    'src/tmp/live.ts',
+    'tmp-tools/live.mjs',
+  ];
+  const skipped = ['tmp/deep/fixture.mjs', 'scripts/tmp/deep/fixture.mjs', 'scripts/src/tmp/deep/fixture.mjs'];
+  for (const entry of [...included, ...skipped]) {
+    const file = join(supportFixture, entry);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '// synthetic comment\n');
+  }
+  assert.deepEqual([...collectSupport(supportFixture)].map(file => file.replaceAll(sep, '/')).sort(), included);
+  log({ supportFiles: included });
   const sample = join(root, 'sample');
   const src = join(sample, 'src');
   const output = join(root, 'check');
