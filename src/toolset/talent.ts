@@ -16,8 +16,6 @@ export async function talent(page: RecruitPage, options: TalentOptions): Promise
     query = '',
     city = '',
     experience = '',
-    salary = '',
-    degree = '',
     page: pageNum = 1,
     limit = 20,
   } = options;

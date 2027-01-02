@@ -287,8 +287,11 @@ export function* sourceFiles(root, dir = '') {
     if (['.git', 'node_modules'].includes(entry.name) || (!dir && entry.name === 'dist')) continue;
     const file = dir ? dir + '/' + entry.name : entry.name;
     if (entry.isSymbolicLink()) throw new Error('Unexpected link: ' + file);
-    if (entry.isDirectory()) yield* sourceFiles(root, file);
-    else if (entry.isFile() && scanner(file)) yield file;
+    if (entry.isDirectory() && (entry.name !== 'tmp' || file.startsWith('src/'))) {
+      yield* sourceFiles(root, file);
+    } else if (entry.isFile() && scanner(file)) {
+      yield file;
+    }
   }
 }
 
